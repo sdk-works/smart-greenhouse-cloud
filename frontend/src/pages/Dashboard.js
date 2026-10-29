@@ -135,11 +135,12 @@ export default function Dashboard() {
       const r = await telemetryApi.list({ hours: 6, limit: 60 }).catch(()=>({data:[]}));
       const data = [...r.data].reverse().map(t => ({
         time:          formatUTCtoLocal(t.timestamp, 'time'),
-        temperature:   t.temperature || 0,
-        humidity:      t.humidity || 0,
-        co2_level:     t.co2_level || 0,
+        // 契约v1.2 §3.3: 缺测=null 保留（曲线断线/显示"—"），不转0；0是合法读数
+        temperature:   t.temperature,
+        humidity:      t.humidity,
+        co2_level:     t.co2_level,
         light_intensity: t.light_intensity,
-        soil_moisture: t.soil_moisture || 0,
+        soil_moisture: t.soil_moisture,
         soil_temperature: t.soil_temperature,
         soil_ec: t.soil_ec,
         ph_value: t.ph_value,

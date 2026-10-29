@@ -30,7 +30,7 @@ function GlassCard({ title, icon, children }) {
 
 const CHARTS = [
   { metric:'temperature',    label:'温度',   color:'#FF7043', unit:'°C',   max:50    },
-  { metric:'humidity',       label:'湿度',   color:'#4FC3F7', unit:'%',    max:100   },
+  { metric:'humidity',       label:'湿度',   color:'#4FC3F7', unit:'%RH',  max:100   },
   { metric:'soil_moisture',  label:'土壤湿度', color:'#81C784', unit:'%',  max:100   },
   { metric:'soil_temperature',label:'土壤温度', color:'#FF8A65', unit:'°C', max:50    },
   { metric:'soil_ec',        label:'土壤EC', color:'#26A69A', unit:'μS/cm', max:3000 },
@@ -42,6 +42,10 @@ const CHARTS = [
   { metric:'light_intensity',label:'光照强度', color:'#FFB74D', unit:'lux', max:50000 },
   { metric:'battery_level',  label:'电量',   color:'#00D9A5', unit:'%',    max:100   },
 ];
+
+// 契约v1.2 §5: 曲线/表格优先显示采样时间(sampled_at)；
+// time_quality=0（无RTC/补传）时 sampled_at 为空，回退接收时间并标注"时间未知"
+const sampleTime = t => t.sampled_at ?? t.timestamp;
 
 export default function DataCenter() {
   const mobile = window.innerWidth <= 768;
@@ -82,15 +86,17 @@ export default function DataCenter() {
       textStyle: { color: C.text, fontSize: 12 },
       formatter: params => {
         if (!params[0]) return '';
-        const ts = displayedTelemetry[params[0].dataIndex]?.timestamp;
+        const t = displayedTelemetry[params[0].dataIndex];
+        const ts = t ? sampleTime(t) : null;
+        const val = params[0].value == null ? '<b>缺测</b>' : `<b>${params[0].value}${unit}</b>`;
         return `${ts ? formatUTCtoLocal(ts, 'short') : ''}<br/>
-                <span style="color:${color}">●</span> ${label}: <b>${params[0].value}${unit}</b>`;
+                <span style="color:${color}">●</span> ${label}: ${val}`;
       },
     },
     grid: { left:44, right:12, top:16, bottom:44 },
     xAxis: {
       type: 'category',
-      data: displayedTelemetry.map(t => formatUTCtoLocal(t.timestamp, 'short')),
+      data: displayedTelemetry.map(t => formatUTCtoLocal(sampleTime(t), 'short')),
       axisLabel: { color:C.muted, fontSize:10, rotate:25 },
       axisLine:  { lineStyle: { color:'rgba(0,0,0,0.06)' } },
       splitLine: { show:false },
@@ -166,7 +172,7 @@ export default function DataCenter() {
                   <table style={{ width:'100%', borderCollapse:'collapse', fontSize:12 }}>
                     <thead>
                       <tr style={{ background:'rgba(0,217,165,0.07)' }}>
-                        {['时间（本地）','任务','土壤水分%','土温°C','EC μS/cm','pH','氮 mg/kg','磷 mg/kg','钾 mg/kg','样本数','空气温度°C','湿度%','CO₂ppm','光照lux','电量%'].map(h => (
+                        {['采样时间（本地）','任务','土壤水分%','土温°C','EC μS/cm','pH','氮 mg/kg','磷 mg/kg','钾 mg/kg','样本数','空气温度°C','湿度%RH','CO₂ppm','光照lux','电量%'].map(h => (
                           <th key={h} style={{ padding:'9px 12px', textAlign:'left', color:C.tealDk, fontWeight:700, borderBottom:`1px solid rgba(0,217,165,0.12)`, whiteSpace:'nowrap' }}>{h}</th>
                         ))}
                       </tr>
@@ -174,7 +180,10 @@ export default function DataCenter() {
                     <tbody>
                       {displayedTelemetry.slice(0,100).map((t,i) => (
                         <tr key={t.id} style={{ borderBottom:'1px solid rgba(0,0,0,0.03)', background: i%2===0 ? 'transparent' : 'rgba(0,217,165,0.02)' }}>
-                          <td style={{ padding:'7px 12px', color:C.muted, whiteSpace:'nowrap' }}>{formatUTCtoLocal(t.timestamp)}</td>
+                          <td style={{ padding:'7px 12px', color:C.muted, whiteSpace:'nowrap' }}>
+                            {formatUTCtoLocal(sampleTime(t))}
+                            {t.time_quality === 0 && <span style={{ color:'#E57373' }} title="设备无可信时间源（补传/无RTC），此为接收时间"> ⚠时间未知</span>}
+                          </td>
                           <td style={{ padding:'7px 12px', color:C.muted, whiteSpace:'nowrap' }}>{t.task_id ?? '—'}</td>
                           <td style={{ padding:'7px 12px', color:'#81C784', fontWeight:600 }}>{t.soil_moisture?.toFixed(1) ?? '—'}</td>
                           <td style={{ padding:'7px 12px', color:'#FF8A65', fontWeight:600 }}>{t.soil_temperature?.toFixed(1) ?? '—'}</td>
