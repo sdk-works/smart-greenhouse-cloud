@@ -163,6 +163,31 @@ export const authApi = {
   logout: () => api.post('/auth/logout'),
 };
 
+// ==============================================
+// 小车远程手动控制（契约 jy.robot.teleop/1.0）
+// 注意：renew/stop/release 每次调用都要新的 request_id（服务端按它做幂等）
+// ==============================================
+export const TELEOP = {
+  SCHEMA: 'jy.robot.teleop/1.0',
+  PROFILE: 'slow_v1',
+  PROTOCOL_HASH: '55d850aa817163346177f5c7dbdd14c8c99c76b1208a1379bffff67203be2689',
+  // 反馈过期 / 挑战有效期（契约 §5 §7）
+  FEEDBACK_STALE_MS: 300,
+  CHALLENGE_VALID_MS: 300,
+  LEASE_RENEW_MS: 1000,
+  MOTION_INTERVAL_MS: 100,
+};
+
+export const teleopApi = {
+  status:  (robotId)     => api.get(`/robots/${robotId}/teleop/status`),
+  create:  (robotId, d)  => api.post(`/robots/${robotId}/teleop/sessions`, d),
+  session: (robotId, sid)=> api.get(`/robots/${robotId}/teleop/sessions/${sid}`),
+  renew:   (robotId, sid, d) => api.post(`/robots/${robotId}/teleop/sessions/${sid}/renew`, d),
+  stop:    (robotId, sid, d) => api.post(`/robots/${robotId}/teleop/sessions/${sid}/stop`, d),
+  release: (robotId, sid, d) => api.post(`/robots/${robotId}/teleop/sessions/${sid}/release`, d),
+  ticket:  (robotId, sid)    => api.post(`/robots/${robotId}/teleop/sessions/${sid}/ws-ticket`, {}),
+};
+
 // WebSocket
 export function createWebSocket(onMessage, onStatus = () => {}) {
   const host = window.location.host;
