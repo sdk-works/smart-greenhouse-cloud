@@ -23,10 +23,18 @@ const C = {
   muted: '#8aab9e', text: '#1a4a38', danger: '#e5484d',
 };
 
-const uuid = () =>
-  (window.crypto && window.crypto.randomUUID)
-    ? window.crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+// RFC4122 v4 UUID。注意：生产站是 http://（非安全上下文），window.crypto.randomUUID
+// 在此环境下为 undefined，原 fallback 会退化成 `Date.now()-hex` 的非法值，被车端按契约
+// 拒收（BAD_MESSAGE）并污染 deny_reasons。这里手动实现 v4，保证任何环境都产出合法 UUID。
+const uuid = () => {
+  const rand = (window.crypto && window.crypto.getRandomValues)
+    ? window.crypto.getRandomValues(new Uint8Array(16))
+    : Array.from({ length: 16 }, () => (Math.random() * 256) | 0);
+  rand[6] = (rand[6] & 0x0f) | 0x40;   // version 4
+  rand[8] = (rand[8] & 0x3f) | 0x80;   // variant 10xx
+  const h = (n) => rand[n].toString(16).padStart(2, '0');
+  return `${h(0)}${h(1)}${h(2)}${h(3)}-${h(4)}${h(5)}-${h(6)}${h(7)}-${h(8)}${h(9)}-${h(10)}${h(11)}${h(12)}${h(13)}${h(14)}${h(15)}`;
+};
 
 // API 基址可能是 `/api/v1` 或绝对地址，WS 需要同源推导
 function wsBase() {
