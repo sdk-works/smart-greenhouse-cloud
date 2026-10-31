@@ -36,12 +36,91 @@ function wsBase() {
   return `${proto}://${window.location.host}${raw}`;
 }
 
+// 文案按车端 2026-10-31 实测结果写：left/right 只有 wz，vx=0，
+// 单独按住就是原地自转（四轮对角反号 ±49.9°）。写成"左转/右转"会让用户
+// 以为车往左前方开，实际原地转圈——这个体感落差必须在按钮上就说清。
 const DIRS = [
   { action: 'forward', label: '前进', icon: <ArrowUpOutlined />, col: 2, row: 1 },
-  { action: 'left', label: '左转', icon: <ArrowLeftOutlined />, col: 1, row: 2 },
-  { action: 'right', label: '右转', icon: <ArrowRightOutlined />, col: 3, row: 2 },
+  { action: 'left', label: '原地左转', icon: <ArrowLeftOutlined />, col: 1, row: 2 },
+  { action: 'right', label: '原地右转', icon: <ArrowRightOutlined />, col: 3, row: 2 },
   { action: 'reverse', label: '后退', icon: <ArrowDownOutlined />, col: 2, row: 3 },
 ];
+
+// 键盘映射：WASD 与方向键等价；空格 = 急停。契约 V1 只支持 4 个单值方向，
+// 所以摇杆/键盘都只能量化到这 4 个，不支持斜向"边走边转"。
+const KEYMAP = {
+  ArrowUp: 'forward', w: 'forward', W: 'forward',
+  ArrowDown: 'reverse', s: 'reverse', S: 'reverse',
+  ArrowLeft: 'left', a: 'left', A: 'left',
+  ArrowRight: 'right', d: 'right', D: 'right',
+};
+
+// 拖动圆盘：松手回中、越界夹紧、死区不动作，输出 4 个量化方向之一
+function JoystickPad({ disabled, activeAction, onDir }) {
+  const ref = useRef(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const [drag, setDrag] = useState(false);
+  const SIZE = 240, R = 100, KNOB = 30, DEAD = 24, CX = SIZE / 2;
+
+  const resolve = (dx, dy) => {
+    if (Math.hypot(dx, dy) < DEAD) return null;
+    if (Math.abs(dx) < Math.abs(dy)) return dy < 0 ? 'forward' : 'reverse';
+    return dx < 0 ? 'left' : 'right';
+  };
+  const move = (e) => {
+    const rect = ref.current.getBoundingClientRect();
+    let dx = e.clientX - (rect.left + CX);
+    let dy = e.clientY - (rect.top + CX);
+    const dist = Math.hypot(dx, dy);
+    if (dist > R - KNOB) { const s = (R - KNOB) / dist; dx *= s; dy *= s; }
+    setKnob({ x: dx, y: dy });
+    onDir(resolve(dx, dy));
+  };
+  const down = (e) => {
+    if (disabled) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setDrag(true);
+    move(e);
+  };
+  const up = () => {
+    if (!drag) return;
+    setDrag(false);
+    setKnob({ x: 0, y: 0 });
+    onDir(null);
+  };
+
+  const sectors = [
+    { a: 'forward', x: CX, y: 24, label: '↑' },
+    { a: 'reverse', x: CX, y: SIZE - 24, label: '↓' },
+    { a: 'left', x: 24, y: CX, label: '↺' },
+    { a: 'right', x: SIZE - 24, y: CX, label: '↻' },
+  ];
+
+  return (
+    <div
+      ref={ref}
+      onPointerDown={down}
+      onPointerMove={drag ? move : undefined}
+      onPointerUp={up}
+      onPointerCancel={up}
+      style={{
+        position: 'relative', width: SIZE, height: SIZE, margin: '0 auto',
+        borderRadius: '50%', background: '#eafaf4',
+        border: `2px solid ${disabled ? '#cfe9df' : C.border}`,
+        touchAction: 'none', userSelect: 'none',
+        cursor: disabled ? 'not-allowed' : 'grab',
+      }}
+    >
+      <div style={{ position: 'absolute', left: CX, top: CX, width: DEAD * 2, height: DEAD * 2, borderRadius: '50%', transform: 'translate(-50%,-50%)', border: '1px dashed #bcd7cd' }} />
+      {sectors.map(s => (
+        <div key={s.a} style={{ position: 'absolute', left: s.x, top: s.y, transform: 'translate(-50%,-50%)', color: activeAction === s.a ? C.tealDk : C.muted, fontWeight: 700, fontSize: 20 }}>
+          {s.label}
+        </div>
+      ))}
+      <div style={{ position: 'absolute', left: CX + knob.x, top: CX + knob.y, width: KNOB * 2, height: KNOB * 2, borderRadius: '50%', transform: 'translate(-50%,-50%)', background: activeAction ? C.teal : '#bfe9d8', boxShadow: '0 2px 8px rgba(0,0,0,0.18)', transition: drag ? 'none' : 'all 120ms' }} />
+    </div>
+  );
+}
 
 export default function RobotControl() {
   const [robots, setRobots] = useState([]);
@@ -194,9 +273,14 @@ export default function RobotControl() {
   }, [robotId, log]);
 
   // ── 按住才动 ──────────────────────────────────────────────
-  const startHold = (action) => {
-    if (holdActionRef.current) return;
-    if (!canMove()) { message.warning('当前不可控制，请检查连接与反馈'); return; }
+  const startHold = (action, opts = {}) => {
+    if (holdActionRef.current) {
+      // 契约 V1 的 action 是单值枚举，车端引擎也只有一个 vx/wz 出口。
+      // 静默吞掉会让用户以为按钮坏了，必须说明"同时按无效"。
+      if (!opts.silent) message.info('一次只能按一个方向，请先松开再按另一个');
+      return;
+    }
+    if (!canMove()) { if (!opts.silent) message.warning('当前不可控制，请检查连接与反馈'); return; }
     holdActionRef.current = action;
     setHolding(action);
     if (!sendMotion(action)) {
@@ -213,6 +297,20 @@ export default function RobotControl() {
   const endHold = (reason) => {
     if (!holdActionRef.current) return;
     hardStop(reason);
+  };
+
+  // 摇杆 / 键盘统一入口：action=null 即停；切换方向时直接改 action 并补发一帧，
+  // 不重发 stop（车端每帧取最新 action，切换是连续的），10Hz 循环继续。
+  const applyDirection = (action) => {
+    if (action === holdActionRef.current) return;
+    if (!action) { endHold('release'); return; }
+    if (!holdActionRef.current) {
+      startHold(action, { silent: true });
+    } else {
+      holdActionRef.current = action;
+      setHolding(action);
+      if (!sendMotion(action)) hardStop('send_failed', { httpFallback: true });
+    }
   };
 
   // 全局监听器只在挂载时注册一次，直接引用 endHold 会锁住首次渲染的闭包
@@ -242,6 +340,37 @@ export default function RobotControl() {
   useEffect(() => {
     if (holdActionRef.current && !canMove()) hardStop('gate_lost', { httpFallback: true });
   });
+
+  // ── 键盘控制：WASD / 方向键 = 4 方向，空格 = 急停 ──────────
+  useEffect(() => {
+    const list = [];
+    const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'SELECT'
+      || t.tagName === 'TEXTAREA' || t.isContentEditable);
+    const onKey = (e) => {
+      if (typing(e.target)) return;
+      if (e.key === ' ') { e.preventDefault(); stopNow(); return; }
+      const action = KEYMAP[e.key];
+      if (!action) return;
+      e.preventDefault();               // 避免方向键滚动页面
+      if (!list.includes(action)) list.push(action);
+      applyDirection(list[list.length - 1]);   // 后按的键优先
+    };
+    const onKeyUp = (e) => {
+      const action = KEYMAP[e.key];
+      if (!action) return;
+      for (let i = list.length - 1; i >= 0; i -= 1) if (list[i] === action) list.splice(i, 1);
+      applyDirection(list.length ? list[list.length - 1] : null);
+    };
+    const clearKeys = () => { list.length = 0; };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearKeys);   // 失焦清空，防"卡键"
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearKeys);
+    };
+  }, [applyDirection, stopNow]);
 
   // ── WS ────────────────────────────────────────────────────
   const closeWs = () => {
@@ -468,10 +597,17 @@ export default function RobotControl() {
                   ? <Tag color="processing">租约剩余 {leaseLeft ?? '-'}s</Tag>
                   : <Tag>未取得控制</Tag>
               }>
+              <JoystickPad disabled={!gate} activeAction={holding} onDir={applyDirection} />
+              <div style={{ textAlign: 'center', color: C.muted, fontSize: 12, margin: '10px 0 2px' }}>
+                鼠标按住圆盘拖动，或键盘 {' '}
+                <Text keyboard>W/↑</Text> 前进 · <Text keyboard>S/↓</Text> 后退 ·{' '}
+                <Text keyboard>A/←</Text> 原地左转 · <Text keyboard>D/→</Text> 原地右转 ·{' '}
+                <Text keyboard>空格</Text> 急停
+              </div>
               <div
                 style={{
                   display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12,
-                  maxWidth: 420, margin: '0 auto',
+                  maxWidth: 420, margin: '12px auto 0',
                 }}
                 onPointerLeave={() => endHold('pointer_leave')}
                 onPointerCancel={() => endHold('pointer_cancel')}
@@ -509,8 +645,15 @@ export default function RobotControl() {
                 style={{ marginTop: 16 }}
                 type={gate ? 'success' : 'warning'}
                 showIcon
-                message={gate ? '按住方向键才会动，松手立即停' : `方向控制已置灰：${gateHint || '条件不满足'}（停止按钮仍可用）`}
-                description="松手 / 指针滑出 / 页面失焦 / 切到后台 / 控制通道断开 / 车端反馈超过 300ms 未更新，都会自动停车。"
+                message={gate ? '按住方向键或拖动圆盘才会动，松手立即停' : `方向控制已置灰：${gateHint || '条件不满足'}（停止按钮仍可用）`}
+                description={
+                  <>
+                    松手 / 指针滑出 / 页面失焦 / 切到后台 / 控制通道断开 / 车端反馈超过 300ms 未更新，都会自动停车。
+                    <br />
+                    左转、右转是<strong>原地自转</strong>（只给角速度，不前进）；当前版本不支持"边前进边转"的弧线，
+                    需要拐弯请先原地转好再前进。摇杆与键盘同样只量化到这 4 个方向，斜向拖动不会斜着走。
+                  </>
+                }
               />
             </Card>
 
