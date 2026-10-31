@@ -20,6 +20,7 @@ import SystemSettings   from './pages/SystemSettings';
 import DeploymentPage   from './pages/DeploymentPage';
 import UserManage       from './pages/UserManage';
 import RobotControl     from './pages/RobotControl';
+import FieldMonitor      from './pages/FieldMonitor';
 // 旧点位入口统一转到大棚工作台，旧组件源文件保留。
 import InspectionBatchesPage from './pages/InspectionBatchesPage';
 import { createWebSocket, authApi } from './services/api';
@@ -31,6 +32,7 @@ const NAV = [
   { key:'/greenhouses', icon:<EnvironmentOutlined />,    label:'大棚工作台'  },
   { key:'/devices',     icon:<AppstoreOutlined />,       label:'机器人管理' },
   { key:'/robot-control', icon:<RobotOutlined />,        label:'远程控制'  },
+  { key:'/field-monitor', icon:<EnvironmentOutlined />,  label:'现场监测'  },
   { key:'/deployments', icon:<DeploymentUnitOutlined />,label:'巡检任务'  },
   { key:'/inspection-batches', icon:<DeploymentUnitOutlined />,label:'巡检批次'  },
   { key:'/data',        icon:<DatabaseOutlined />,       label:'数据中心'  },
@@ -195,6 +197,7 @@ function MainLayout() {
               <Route path="/greenhouses/:greenhouseId" element={<GreenhouseWorkbench />} />
               <Route path="/devices" element={<DeviceManagement />} />
               <Route path="/robot-control" element={<RobotControl />} />
+              <Route path="/field-monitor" element={<FieldMonitor />} />
               <Route path="/deployments" element={<DeploymentPage />} />
               <Route path="/inspection-batches" element={<InspectionBatchesPage />} />
               <Route path="/point-config" element={<Navigate to="/greenhouses" replace />} />
