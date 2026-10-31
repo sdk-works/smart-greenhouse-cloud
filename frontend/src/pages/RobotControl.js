@@ -341,37 +341,6 @@ export default function RobotControl() {
     if (holdActionRef.current && !canMove()) hardStop('gate_lost', { httpFallback: true });
   });
 
-  // ── 键盘控制：WASD / 方向键 = 4 方向，空格 = 急停 ──────────
-  useEffect(() => {
-    const list = [];
-    const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'SELECT'
-      || t.tagName === 'TEXTAREA' || t.isContentEditable);
-    const onKey = (e) => {
-      if (typing(e.target)) return;
-      if (e.key === ' ') { e.preventDefault(); stopNow(); return; }
-      const action = KEYMAP[e.key];
-      if (!action) return;
-      e.preventDefault();               // 避免方向键滚动页面
-      if (!list.includes(action)) list.push(action);
-      applyDirection(list[list.length - 1]);   // 后按的键优先
-    };
-    const onKeyUp = (e) => {
-      const action = KEYMAP[e.key];
-      if (!action) return;
-      for (let i = list.length - 1; i >= 0; i -= 1) if (list[i] === action) list.splice(i, 1);
-      applyDirection(list.length ? list[list.length - 1] : null);
-    };
-    const clearKeys = () => { list.length = 0; };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', clearKeys);   // 失焦清空，防"卡键"
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', clearKeys);
-    };
-  }, [applyDirection, stopNow]);
-
   // ── WS ────────────────────────────────────────────────────
   const closeWs = () => {
     if (reconnectTimerRef.current) { clearTimeout(reconnectTimerRef.current); reconnectTimerRef.current = null; }
@@ -542,6 +511,37 @@ export default function RobotControl() {
     hardStop('operator_stop_button', { httpFallback: true, force: true });
     message.info('已下发停止');
   };
+
+  // ── 键盘控制：WASD / 方向键 = 4 方向，空格 = 急停（须在 stopNow 之后，避免 TDZ）──
+  useEffect(() => {
+    const list = [];
+    const typing = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'SELECT'
+      || t.tagName === 'TEXTAREA' || t.isContentEditable);
+    const onKey = (e) => {
+      if (typing(e.target)) return;
+      if (e.key === ' ') { e.preventDefault(); stopNow(); return; }
+      const action = KEYMAP[e.key];
+      if (!action) return;
+      e.preventDefault();               // 避免方向键滚动页面
+      if (!list.includes(action)) list.push(action);
+      applyDirection(list[list.length - 1]);   // 后按的键优先
+    };
+    const onKeyUp = (e) => {
+      const action = KEYMAP[e.key];
+      if (!action) return;
+      for (let i = list.length - 1; i >= 0; i -= 1) if (list[i] === action) list.splice(i, 1);
+      applyDirection(list.length ? list[list.length - 1] : null);
+    };
+    const clearKeys = () => { list.length = 0; };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearKeys);   // 失焦清空，防"卡键"
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearKeys);
+    };
+  }, [applyDirection, stopNow]);
 
   // ── 展示 ──────────────────────────────────────────────────
   const gate = canMove();
