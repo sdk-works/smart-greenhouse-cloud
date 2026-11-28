@@ -3,7 +3,7 @@
 
 # 智慧大棚云端平台
 
-公司内部私有仓库。版本来源、配置和迁移边界见 [PROJECT_MANAGEMENT.md](PROJECT_MANAGEMENT.md)。
+按所有者2026-11-28指示保持公开，仅同步脱敏源码。版本来源、配置和迁移边界见 [PROJECT_MANAGEMENT.md](PROJECT_MANAGEMENT.md)。
 
 ---
 
