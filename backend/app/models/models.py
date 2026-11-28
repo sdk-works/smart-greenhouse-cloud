@@ -6,7 +6,7 @@ import uuid, enum
 from datetime import datetime
 from sqlalchemy import (
     Column, String, Boolean, DateTime, Float, Integer,
-    ForeignKey, Text, JSON, Enum as SAEnum, UniqueConstraint,
+    ForeignKey, Text, JSON, Enum as SAEnum, UniqueConstraint, Index, text,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -66,6 +66,8 @@ class User(Base):
     last_login = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     created_by = Column(String(36), ForeignKey("users.id"), nullable=True)
+    company_id = Column(String(36), ForeignKey("companies.id"), nullable=True, index=True)
+    is_platform_operator = Column(Boolean, default=False, nullable=False)
     # 操作日志
     audit_logs = relationship("AuditLog", back_populates="user",
                               foreign_keys="AuditLog.user_id")
@@ -96,6 +98,10 @@ class Greenhouse(Base):
     crop_type   = Column(String(100))
     description = Column(Text)
     map_data    = Column(JSON)   # {width, height, waypoints:[{id,x,y,label,actions}]}
+    company_id  = Column(String(36), ForeignKey("companies.id"), nullable=True, index=True)
+    base_id     = Column(String(36), ForeignKey("bases.id"), nullable=True, index=True)
+    coord_unit  = Column(String(20), default="schematic", nullable=False)
+    schema_version = Column(Integer, default=2, nullable=False)
     is_active   = Column(Boolean, default=True)
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
     updated_at  = Column(DateTime(timezone=True), onupdate=func.now())
@@ -214,6 +220,7 @@ class Telemetry(Base):
     temperature     = Column(Float); humidity      = Column(Float)
     soil_moisture   = Column(Float); soil_temperature = Column(Float)
     soil_ec         = Column(Float); ph_value      = Column(Float)
+    pressure        = Column(Float)                     # 契约v1.2 §9: 大气压 kPa
     soil_nitrogen   = Column(Float); soil_phosphorus = Column(Float)
     soil_potassium  = Column(Float); sample_count  = Column(Integer)
     light_intensity = Column(Float); co2_level     = Column(Float)
@@ -226,6 +233,11 @@ class Telemetry(Base):
     greenhouse_point    = Column(String(50))   # 大棚点位，如 "1号点"
     mapping_id          = Column(String(36))   # 映射关系ID
     raw_data            = Column(JSON)
+    company_id          = Column(String(36), nullable=True, index=True)
+    position_quality    = Column(String(20))
+    attribution_status  = Column(String(20))
+    map_version_id      = Column(String(36))
+    raw_message_id      = Column(String(36))
     created_at          = Column(DateTime(timezone=True), server_default=func.now())
 
     device      = relationship("Device",     back_populates="telemetry")
@@ -356,6 +368,8 @@ class RobotPointConfig(Base):
     nav_point_code = Column(String(64), nullable=False)
     greenhouse_id = Column(String(36), ForeignKey("greenhouses.id"), nullable=False)
     point_name = Column(String(100), nullable=False)
+    point_id = Column(String(36), ForeignKey("inspection_points.id"), nullable=True, index=True)
+    robot_map_version = Column(String(64), nullable=True)
     sample_seconds = Column(Integer, nullable=False, default=10)
     collect_soil = Column(Boolean, nullable=False, default=True)
     collect_environment = Column(Boolean, nullable=False, default=True)
@@ -433,3 +447,215 @@ class InspectionVisit(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
     batch = relationship("InspectionBatch", back_populates="visits")
+
+
+# ── 第一批：公司 / 基地 / 稳定点位 / 机器人映射 / 绑定历史 / 地图版本 / 原始消息 ──
+class Company(Base):
+    __tablename__ = "companies"
+    id         = Column(String(36), primary_key=True, default=gen_uuid)
+    name       = Column(String(100), nullable=False)
+    status     = Column(String(20), default="active", nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SiteBase(Base):
+    """基地（避免与 SQLAlchemy Base 同名，类名用 SiteBase）。"""
+    __tablename__ = "bases"
+    id         = Column(String(36), primary_key=True, default=gen_uuid)
+    company_id = Column(String(36), ForeignKey("companies.id"), nullable=False, index=True)
+    name       = Column(String(100), nullable=False)
+    location   = Column(String(200))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class InspectionPoint(Base):
+    """稳定巡检点位，独立于机器人。"""
+    __tablename__ = "inspection_points"
+    __table_args__ = (UniqueConstraint("greenhouse_id", "code", name="uq_inspection_point_code"),)
+    id                = Column(String(36), primary_key=True, default=gen_uuid)
+    greenhouse_id     = Column(String(36), ForeignKey("greenhouses.id"), nullable=False, index=True)
+    code              = Column(String(64), nullable=False)
+    name              = Column(String(100), nullable=False)
+    zone              = Column(String(100))
+    x                 = Column(Float)
+    y                 = Column(Float)
+    coord_unit        = Column(String(20), default="schematic", nullable=False)
+    map_edit_revision = Column(Integer, default=0, nullable=False)
+    created_at        = Column(DateTime(timezone=True), server_default=func.now())
+    retired_at        = Column(DateTime(timezone=True))
+
+
+class RobotPointMapping(Base):
+    """机器人导航映射：point_id ↔ (robot_id, nav_point_code)，支持一点多机器人。"""
+    __tablename__ = "robot_point_mappings"
+    id                  = Column(String(36), primary_key=True, default=gen_uuid)
+    robot_id            = Column(String(100), nullable=False, index=True)
+    robot_map_version   = Column(String(64))
+    nav_point_code      = Column(String(64), nullable=False, index=True)
+    point_id            = Column(String(36), ForeignKey("inspection_points.id"), nullable=False, index=True)
+    greenhouse_id       = Column(String(36), ForeignKey("greenhouses.id"), nullable=False, index=True)
+    sample_seconds      = Column(Integer, default=10, nullable=False)
+    collect_soil        = Column(Boolean, default=True, nullable=False)
+    collect_environment = Column(Boolean, default=True, nullable=False)
+    take_photo          = Column(Boolean, default=True, nullable=False)
+    enabled             = Column(Boolean, default=True, nullable=False)
+    note                = Column(Text)
+    effective_from      = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    effective_to        = Column(DateTime(timezone=True))
+    status              = Column(String(20), default="active", nullable=False)
+    created_at          = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class DeviceBinding(Base):
+    """设备安装/绑定历史（固定设备）。"""
+    __tablename__ = "device_bindings"
+    id              = Column(String(36), primary_key=True, default=gen_uuid)
+    device_id       = Column(String(36), ForeignKey("devices.id"), nullable=False, index=True)
+    greenhouse_id   = Column(String(36), ForeignKey("greenhouses.id"), nullable=False)
+    point_id        = Column(String(36), ForeignKey("inspection_points.id"), nullable=True)
+    channel         = Column(String(50), default="default", nullable=False)
+    binding_version = Column(Integer, default=1, nullable=False)
+    start_at        = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    end_at          = Column(DateTime(timezone=True))
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class MapVersion(Base):
+    """已发布地图版本（不可变）。"""
+    __tablename__ = "map_versions"
+    __table_args__ = (UniqueConstraint("greenhouse_id", "version", name="uq_map_version"),)
+    id              = Column(String(36), primary_key=True, default=gen_uuid)
+    greenhouse_id   = Column(String(36), ForeignKey("greenhouses.id"), nullable=False, index=True)
+    version         = Column(Integer, nullable=False)
+    layout          = Column(JSON, nullable=False)
+    defaults        = Column(JSON, nullable=False)
+    points_snapshot = Column(JSON, nullable=False)
+    schema_version  = Column(Integer, default=2, nullable=False)
+    published_at    = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    published_by    = Column(String(36))
+    immutable       = Column(Boolean, default=True, nullable=False)
+
+
+class RawMessage(Base):
+    """原始报文（可追溯/可重放）。"""
+    __tablename__ = "raw_messages"
+    id             = Column(String(36), primary_key=True, default=gen_uuid)
+    msg_id         = Column(String(100), index=True)
+    source         = Column(String(30), nullable=False)
+    device_id      = Column(String(100), index=True)
+    received_at    = Column(DateTime(timezone=True), nullable=False)
+    payload        = Column(JSON)
+    payload_bytes  = Column(Integer)
+    parse_status   = Column(String(20), default="stored", nullable=False)
+    parser_version = Column(String(20))
+    error          = Column(Text)
+    created_at     = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ══ 小车远程手动控制 V1（契约 jy.robot.teleop/1.0）═════════════
+# 设计要点：
+#   * robot_id 用 devices.device_id（台账业务编号），内部引用 devices.id；
+#   * 单控制权靠 Postgres 部分唯一索引 ux_teleop_active_robot 保证，不靠进程内 Map；
+#   * state 用字符串而非 Enum：终态判定 + 部分索引条件都更灵活，新增态不用迁移类型。
+TELEOP_TERMINAL_STATES = ('RELEASED', 'REVOKED', 'FAULTED')
+
+
+class TeleopSession(Base):
+    """远程手动控制会话 + 单操作者租约。
+
+    状态机：REQUESTED -> READY -> ACTIVE -> STOPPING -> READY；
+    终态：RELEASED / REVOKED / FAULTED（不可复活）。
+    """
+    __tablename__ = 'teleop_sessions'
+    id            = Column(String(36), primary_key=True, default=gen_uuid)   # session_id
+    robot_id      = Column(String(64), nullable=False, index=True)           # devices.device_id
+    device_pk     = Column(String(36), nullable=False)                       # devices.id
+    company_id    = Column(String(36), nullable=True, index=True)
+    actor_id      = Column(String(36), nullable=False, index=True)           # users.id
+    lease_id      = Column(String(36), nullable=False)
+    boot_id       = Column(String(36), nullable=True)                        # 车端当前 boot
+    state         = Column(String(20), nullable=False, default='REQUESTED')
+    profile_id    = Column(String(32), nullable=False, default='slow_v1')
+    protocol_hash = Column(String(64), nullable=False)
+    mapping_hash  = Column(String(64), nullable=True)
+    renew_seq     = Column(Integer, nullable=False, default=0)
+    requested_at  = Column(DateTime(timezone=True), server_default=func.now())
+    ready_at      = Column(DateTime(timezone=True))
+    activated_at  = Column(DateTime(timezone=True))
+    last_renew_at = Column(DateTime(timezone=True))
+    expires_at    = Column(DateTime(timezone=True))     # 展示用；车端用自己的单调时钟
+    ended_at      = Column(DateTime(timezone=True))
+    end_reason    = Column(String(64))
+    deny_reason   = Column(String(64))
+    created_at    = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at    = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class TeleopIdempotency(Base):
+    """HTTP 幂等记录：键 actor+robot+operation+request_id，保留 ≥24h（契约 §2）。"""
+    __tablename__ = 'teleop_idempotency'
+    id           = Column(String(36), primary_key=True, default=gen_uuid)
+    actor_id     = Column(String(36), nullable=False)
+    robot_id     = Column(String(64), nullable=False)
+    operation    = Column(String(32), nullable=False)
+    request_id   = Column(String(64), nullable=False)
+    payload_hash = Column(String(64), nullable=False)
+    response     = Column(JSON)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at   = Column(DateTime(timezone=True))
+    __table_args__ = (
+        UniqueConstraint('actor_id', 'robot_id', 'operation', 'request_id',
+                         name='ux_teleop_idem_key'),
+    )
+
+
+class TeleopAudit(Base):
+    """控制审计：会话级记录（不逐帧落库，避免 IO 排队拖慢控制）。"""
+    __tablename__ = 'teleop_audit'
+    id         = Column(String(36), primary_key=True, default=gen_uuid)
+    robot_id   = Column(String(64), nullable=False, index=True)
+    session_id = Column(String(36), nullable=True, index=True)
+    actor_id   = Column(String(36), nullable=True)
+    event      = Column(String(40), nullable=False)
+    detail     = Column(JSON)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class Alarm(Base):
+    """设备告警：异常必须留痕到"有人知道"，不能只停在日志里。
+
+    一条告警 = 一个设备上的一类异常（设备 + code 去重）。
+    同一异常持续存在时只更新 last_seen_at / occurrences，不产生重复条目；
+    异常消失置 resolved，人工确认置 acked（确认不等于恢复，两者分开）。
+
+    去重靠部分唯一索引（status <> 'resolved'），在并发对账时兜底；
+    SQLite（测试）不支持该索引，服务层仍有查询去重，功能不受影响。
+    """
+    __tablename__ = 'alarms'
+    id              = Column(String(36), primary_key=True, default=gen_uuid)
+    company_id      = Column(String(36), nullable=True, index=True)
+    greenhouse_id   = Column(String(36), nullable=True, index=True)
+    device_pk       = Column(String(36), nullable=False, index=True)   # devices.id
+    device_id       = Column(String(100), nullable=False, index=True)  # devices.device_id（业务号）
+    device_name     = Column(String(100))
+    code            = Column(String(64), nullable=False, index=True)    # FAULT:<code> / OFFLINE
+    kind            = Column(String(20), nullable=False, default='fault')  # fault / offline
+    level           = Column(String(10), nullable=False, default='warning')  # critical / warning / info
+    title           = Column(String(200), nullable=False, default='')
+    detail          = Column(Text)
+    status          = Column(String(16), nullable=False, default='active', index=True)  # active / acked / resolved
+    occurrences     = Column(Integer, nullable=False, default=1)
+    first_seen_at   = Column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at    = Column(DateTime(timezone=True), server_default=func.now())
+    acked_at        = Column(DateTime(timezone=True))
+    acked_by        = Column(String(36))
+    resolved_at     = Column(DateTime(timezone=True))
+    resolve_reason  = Column(String(64))
+    extra           = Column(JSON)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at      = Column(DateTime(timezone=True), onupdate=func.now())
+    __table_args__ = (
+        Index('ux_alarms_active_device_code', 'device_pk', 'code', unique=True,
+              postgresql_where=text("status <> 'resolved'")),
+        Index('ix_alarms_status_last_seen', 'status', 'last_seen_at'),
+    )

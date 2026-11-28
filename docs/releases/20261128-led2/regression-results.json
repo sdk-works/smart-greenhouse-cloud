@@ -1,0 +1,148 @@
+{
+  "results": [
+    {
+      "test": "company_A_device_list",
+      "http": 200,
+      "pass_": true
+    },
+    {
+      "test": "company_A_reads_company_B_device",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "company_A_reads_company_B_identity_queue",
+      "http": 200,
+      "pass_": true
+    },
+    {
+      "test": "company_A_reads_company_B_health",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "viewer_command_denied",
+      "http": 403,
+      "pass_": true
+    },
+    {
+      "test": "viewer_delete_denied",
+      "http": 403,
+      "pass_": true
+    },
+    {
+      "test": "identical_pending_approval_is_idempotent",
+      "versions": [
+        1,
+        1
+      ],
+      "pass_": true
+    },
+    {
+      "test": "duplicate_telemetry_one_row_and_reack",
+      "rows": 1,
+      "ack_count": 2,
+      "pass_": true
+    },
+    {
+      "test": "same_id_different_content_rejected_without_stored_ack",
+      "pass_": true
+    },
+    {
+      "test": "eight_concurrent_duplicates_one_row",
+      "rows": 1,
+      "pass_": true
+    },
+    {
+      "test": "invalid_channel_not_persisted_as_valid_numeric",
+      "persisted_temperature": null,
+      "pass_": true
+    },
+    {
+      "test": "complete_mqtt_json_dispatched",
+      "pass_": true
+    },
+    {
+      "test": "two_newline_json_objects_dispatched",
+      "pass_": true
+    },
+    {
+      "test": "one_json_split_across_mqtt_messages_reassembled",
+      "dispatched": 1,
+      "pass_": true
+    },
+    {
+      "test": "tenant_admin_cross_company_put_/devices/dev-b",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "tenant_admin_cross_company_post_/devices/dev-b/command",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "tenant_admin_cross_company_post_/devices/",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "tenant_admin_cross_company_put_/devices/dev-a",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "cross_company_logs_denied",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "cross_company_cache_denied",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "cross_company_topics_denied",
+      "http": 404,
+      "pass_": true
+    },
+    {
+      "test": "health_list_company_scope",
+      "pass_": true
+    },
+    {
+      "test": "tenant_admin_cannot_change_physical_asset",
+      "http": 403,
+      "pass_": true
+    },
+    {
+      "test": "platform_asset_binding_persisted",
+      "pass_": true
+    },
+    {
+      "test": "null_company_records_not_visible_to_other_company",
+      "pass_": true
+    },
+    {
+      "test": "legacy_null_company_visible_to_default_company",
+      "pass_": true
+    },
+    {
+      "test": "split_utf8_preserved",
+      "pass_": true
+    },
+    {
+      "test": "expired_partial_does_not_poison_next_message",
+      "pass_": true
+    },
+    {
+      "test": "oversized_frame_discard_and_recover",
+      "pass_": true
+    },
+    {
+      "test": "framer_topic_memory_bounded",
+      "pass_": true
+    }
+  ],
+  "scope": "Production route functions on isolated PostgreSQL schema; no real MQTT publishes or production database writes"
+}

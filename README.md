@@ -1,3 +1,6 @@
+当前冻结开发基准：**envmon-cloud-led2-20261128**，配套固件LED2。入口见[冻结说明](docs/releases/20261128-led2/README.md)和根目录BASELINE.json。
+后续修改从此标签建立分支；backend已同步已部署源码，frontend沿用当前开发分支，本次不触发部署。
+
 # 智慧大棚云端平台
 
 公司内部私有仓库。版本来源、配置和迁移边界见 [PROJECT_MANAGEMENT.md](PROJECT_MANAGEMENT.md)。

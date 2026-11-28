@@ -62,3 +62,6 @@ backups/
 *.uvguix.*
 *.uvoptx
 *.bak*
+
+# Local acceptance output, not source data
+tests/regression/led2/*results.json
