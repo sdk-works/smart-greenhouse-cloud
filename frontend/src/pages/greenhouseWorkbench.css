@@ -1,2 +1,6 @@
 .greenhouse-workbench, .greenhouse-workbench div { min-width: 0; }
 .greenhouse-workbench .ant-space-item { max-width: 100%; }
+
+/* Preserve Ant Tabs scroll sizing on narrow screens. */
+.greenhouse-workbench .ant-tabs-nav-list { flex-shrink: 0; }
+.greenhouse-workbench .ant-tabs-tab { min-width: max-content; flex-shrink: 0; white-space: nowrap; }

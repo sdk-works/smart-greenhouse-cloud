@@ -1,7 +1,7 @@
 import LoginPage from './pages/LoginPage';
 import React, { useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
-import { Badge, Avatar, Space, Typography, Dropdown, ConfigProvider, Tooltip, message, Drawer } from 'antd';
+import { Button, Badge, Avatar, Space, Typography, Dropdown, ConfigProvider, Tooltip, message, Drawer } from 'antd';
 import {
   DashboardOutlined, DatabaseOutlined, AppstoreOutlined,
   PictureOutlined, SettingOutlined, BellOutlined,
@@ -23,14 +23,15 @@ import RobotControl     from './pages/RobotControl';
 import FieldMonitor      from './pages/FieldMonitor';
 // 旧点位入口统一转到大棚工作台，旧组件源文件保留。
 import InspectionBatchesPage from './pages/InspectionBatchesPage';
-import { createWebSocket, authApi } from './services/api';
+import { workspaceLink, safeReturnPath } from './services/workspaceLinks.mjs';
+import { createWebSocket, authApi, userApi } from './services/api';
 
 const { Text } = Typography;
 
 const NAV = [
-  { key:'/dashboard',   icon:<DashboardOutlined />,       label:'运营中心'  },
-  { key:'/greenhouses', icon:<EnvironmentOutlined />,    label:'大棚工作台'  },
-  { key:'/devices',     icon:<AppstoreOutlined />,       label:'机器人管理' },
+  { key:'/dashboard',   icon:<DashboardOutlined />,       label:'园区总览'  },
+  { key:'/greenhouses', icon:<EnvironmentOutlined />,    label:'大棚'  },
+  { key:'/devices',     icon:<AppstoreOutlined />,       label:'设备台账' },
   { key:'/robot-control', icon:<RobotOutlined />,        label:'远程控制'  },
   { key:'/field-monitor', icon:<EnvironmentOutlined />,  label:'现场监测'  },
   { key:'/deployments', icon:<DeploymentUnitOutlined />,label:'巡检任务'  },
@@ -43,9 +44,44 @@ const NAV = [
 
 const C = { teal:'#00D9A5', tealDk:'#00A87A', border:'rgba(0,217,165,0.18)', muted:'#8aab9e', text:'#1a4a38' };
 
-// ── 侧边栏 ───────────────────────────────────────────────
-function Sider({ collapsed, onCollapse }) {
+const NAV_SECTIONS = [
+  {label:'日常管理',keys:['/dashboard','/greenhouses','/field-monitor','/images']},
+  {label:'现场作业',keys:['/deployments','/inspection-batches','/robot-control']},
+  {label:'更多与管理',keys:['/data','/devices','/users','/settings']},
+];
+const NAV_ROLES = {
+  '/deployments':['super_admin','admin','operator'],
+  '/inspection-batches':['super_admin','admin','operator'],
+  '/robot-control':['super_admin','admin'],
+  '/devices':['super_admin','admin'],
+  '/users':['super_admin','admin'],
+  '/settings':['super_admin'],
+};
+function Navigation({role,collapsed=false,onSelect=()=>{}}) {
+  const location=useLocation();
+  return NAV_SECTIONS.map(section=>{
+    const items=section.keys.map(key=>NAV.find(n=>n.key===key)).filter(n=>!NAV_ROLES[n.key]||NAV_ROLES[n.key].includes(role));
+    if(!items.length)return null;
+    return <section key={section.label} aria-label={section.label}>
+      {!collapsed&&<div style={{padding:'16px 12px 7px',fontSize:11,color:C.muted}}>{section.label}</div>}
+      {items.map(item=><Link key={item.key} to={item.key} title={item.label} onClick={onSelect} style={{textDecoration:'none'}}><div style={{display:'flex',alignItems:'center',gap:12,padding:'12px',borderRadius:10,marginBottom:4,background:location.pathname.startsWith(item.key)?'rgba(0,217,165,0.12)':'transparent',color:C.text,fontSize:14}}>{item.icon}{!collapsed&&<span>{item.label}</span>}</div></Link>)}
+    </section>;
+  });
+}
+
+function WorkspaceSwitch() {
   const location = useLocation();
+  const match = location.pathname.match(/^\/greenhouses\/([A-Za-z0-9_-]+)$/);
+  const href = workspaceLink(process.env.REACT_APP_AI_URL || 'https://ai.jyaigreenhouse.com', 'ai', match ? {greenhouse_id:match[1]} : null);
+  return <Dropdown trigger={['click']} menu={{items:[
+    {key:'current',label:'温室管理 · 当前工作空间',disabled:true},
+    {key:'ai',label:<a href={href} target="_blank" rel="noopener noreferrer">京阳 AI · 农业问答与知识</a>},
+    {key:'hint',label:'首次进入需分别登录',disabled:true},
+  ]}}><Button aria-label="切换工作空间" size="small">温室管理 ▾</Button></Dropdown>;
+}
+
+// ── 侧边栏 ───────────────────────────────────────────────
+function Sider({ collapsed, onCollapse, role }) {
   return (
     <div style={{ width:collapsed?58:196, minHeight:'100vh', background:'rgba(255,255,255,0.82)', backdropFilter:'blur(20px)', borderRight:'1px solid '+C.border, display:'flex', flexDirection:'column', transition:'width 0.2s', position:'fixed', left:0, top:0, bottom:0, zIndex:100, boxShadow:'0 4px 12px rgba(0,100,70,0.06)' }}>
       <div onClick={onCollapse} style={{ height:60, display:'flex', alignItems:'center', padding:collapsed?'0 15px':'0 18px', borderBottom:'1px solid '+C.border, cursor:'pointer', gap:12 }}>
@@ -54,17 +90,7 @@ function Sider({ collapsed, onCollapse }) {
       </div>
 
       <div style={{ flex:1, padding:'8px 6px', overflowY:'auto' }}>
-        {NAV.map(item => {
-          const active = location.pathname.startsWith(item.key);
-          return (
-            <Link key={item.key} to={item.key} style={{ textDecoration:'none' }}>
-              <div style={{ display:'flex', alignItems:'center', gap:12, padding:'10px 12px', borderRadius:10, marginBottom:4, background:active?'rgba(0,217,165,0.12)':'transparent', color:active?C.tealDk:'#555', fontSize:14, fontWeight:active?600:500 }}>
-                <div style={{ fontSize:18, width:20, display:'flex', justifyContent:'center' }}>{item.icon}</div>
-                {!collapsed && <span>{item.label}</span>}
-              </div>
-            </Link>
-          );
-        })}
+        <Navigation role={role} collapsed={collapsed}/>
       </div>
     </div>
   );
@@ -91,7 +117,7 @@ function TopBar({ alerts, onClearAlerts, wsStatus, mobile, onMenu }) {
     <div style={{ height:60, background:'rgba(255,255,255,0.9)', backdropFilter:'blur(12px)', borderBottom:'1px solid '+C.border, display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0 20px', boxShadow:'0 2px 8px rgba(0,0,0,0.04)' }}>
       <div style={{display:'flex',alignItems:'center',gap:10}}>
         {mobile && <MenuOutlined onClick={onMenu} style={{fontSize:21,color:C.text,cursor:'pointer'}} />}
-        <div style={{ fontSize:16, fontWeight:600, color:C.text }}>{title}</div>
+        <WorkspaceSwitch /><div style={{ fontSize:16, fontWeight:600, color:C.text }}>{title}</div>
       </div>
       <div style={{ display:'flex', alignItems:'center', gap:16 }}>
         {!mobile && <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:12, color: wsStatus==='connected'?C.tealDk:(wsStatus==='unauthorized'||wsStatus==='forbidden'?'#c0392b':'#999') }}>
@@ -123,9 +149,10 @@ function TopBar({ alerts, onClearAlerts, wsStatus, mobile, onMenu }) {
 
 // ── 登录校验 ───────────────────────────────────────────────
 function RequireAuth({ children }) {
+  const location = useLocation();
   const token = localStorage.getItem('token');
   if (!token) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={`/login?returnTo=${encodeURIComponent(safeReturnPath(location.pathname + location.search))}`} replace />;
   }
   return children;
 }
@@ -154,6 +181,8 @@ function VersionWatcher() {
 
 // ── 主布局 ───────────────────────────────────────────────
 function MainLayout() {
+  const [role,setRole]=useState(null);
+  useEffect(()=>{let active=true;userApi.getProfile().then(r=>{if(active)setRole(r.data.role);}).catch(()=>{});return()=>{active=false;};},[]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(() => window.innerWidth < 768);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -176,9 +205,9 @@ function MainLayout() {
   return (
     <RequireAuth>
       <div style={{ display:'flex', minHeight:'100vh' }}>
-        {!mobile && <Sider collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} />}
+        {!mobile && <Sider role={role} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} />}
         <Drawer title="智慧温室平台" placement="left" width={280} open={mobileOpen} onClose={()=>setMobileOpen(false)} styles={{body:{padding:10}}}>
-          {NAV.map(item => <Link key={item.key} to={item.key} onClick={()=>setMobileOpen(false)} style={{display:'flex',alignItems:'center',gap:12,padding:'14px 12px',fontSize:16,color:C.text,textDecoration:'none',borderBottom:'1px solid #f0f0f0'}}>{item.icon}<span>{item.label}</span></Link>)}
+          <Navigation role={role} onSelect={()=>setMobileOpen(false)}/>
           <Link to="/landing" onClick={()=>setMobileOpen(false)} style={{display:'flex',alignItems:'center',gap:12,padding:'14px 12px',fontSize:16,color:C.tealDk,textDecoration:'none'}}><HomeOutlined />返回首页大屏</Link>
         </Drawer>
         <div style={{ 
