@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
 import axios from 'axios';
-import { useNavigate } from 'react-router-dom';
+import { safeReturnPath } from '../services/workspaceLinks.mjs';
+import { useNavigate, useLocation } from 'react-router-dom';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   const handleLogin = async () => {
     setLoading(true);
@@ -17,7 +19,7 @@ export default function LoginPage() {
       });
       localStorage.setItem('token', res.data.token);
       axios.defaults.headers.common['Authorization'] = 'Bearer ' + res.data.token;
-      navigate('/dashboard');
+      navigate(safeReturnPath(new URLSearchParams(location.search).get('returnTo')), {replace:true});
     } catch (err) {
       alert(err.response?.data?.detail || '登录失败');
     } finally {
