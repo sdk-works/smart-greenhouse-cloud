@@ -15,3 +15,6 @@ passlib[bcrypt]==1.7.4
 httpx==0.26.0
 python-dateutil==2.8.2
 websockets==12.0
+
+# AST parsing is required for scoped legacy photo SQL; never regex-rewrite SQL.
+sqlglot==30.35.0

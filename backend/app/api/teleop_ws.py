@@ -68,6 +68,25 @@ async def _load_robot(robot_id: str) -> Optional[Device]:
             select(Device).where(Device.device_id == robot_id))).scalar_one_or_none()
 
 
+async def _unified_control_allowed(user, robot_id):
+    from app.core.config import settings
+    if not settings.UNIFIED_PLATFORM_ENABLED:
+        return True
+    from app.models.platform_access import PlatformAccess
+    from app.models.models import Greenhouse
+    from app.core.platform_policy import principal_for
+    async with AsyncSessionLocal() as db:
+        policy=await db.get(PlatformAccess,user.id)
+        p=principal_for(user,policy)
+        if "operations.control" not in p.capabilities:
+            return False
+        robot=(await db.execute(select(Device).where(Device.device_id==robot_id))).scalars().first()
+        if not robot or (p.greenhouse_ids is not None and robot.greenhouse_id not in p.greenhouse_ids):
+            return False
+        gh=await db.get(Greenhouse,robot.greenhouse_id) if robot.greenhouse_id else None
+        return p.platform_operator or bool(gh and (gh.company_id or "c0000000-0000-0000-0000-000000000001")==p.company_id)
+
+
 # ── 设备侧 ────────────────────────────────────────────────────
 @router.websocket("/{robot_id}/teleop/device-ws")
 async def device_ws(websocket: WebSocket, robot_id: str):
@@ -146,7 +165,7 @@ async def operator_ws(websocket: WebSocket, robot_id: str):
         if row is None or row.state in P.TERMINAL_STATES or row.lease_id != grant.get("lease_id"):
             await websocket.close(code=4403)
             return
-        if user is None or not user.is_active:
+        if user is None or not user.is_active or not await _unified_control_allowed(user, robot_id):
             await websocket.close(code=4401)
             return
 
@@ -164,7 +183,7 @@ async def operator_ws(websocket: WebSocket, robot_id: str):
                     async with AsyncSessionLocal() as db:
                         cur = await db.get(User, user.id)
                         sess = await db.get(TeleopSession, row.id)
-                    if cur is None or not cur.is_active:
+                    if cur is None or not cur.is_active or not await _unified_control_allowed(cur, robot_id):
                         await relay.on_operator_identity_lost(row.id, user.id, "user_disabled")
                         await websocket.close(code=4401)
                         stop_recheck.set()
@@ -184,6 +203,11 @@ async def operator_ws(websocket: WebSocket, robot_id: str):
                     msg = P.parse(raw)                 # 控制帧 ≤2048B
                 except P.TeleopError as exc:
                     await websocket.close(code=1009 if exc.code == "TOO_LONG" else 1008)
+                    return
+                async with AsyncSessionLocal() as db:
+                    current_user=await db.get(User,user.id)
+                if current_user is None or not current_user.is_active or not await _unified_control_allowed(current_user,robot_id):
+                    await websocket.close(code=4403)
                     return
                 await relay.handle_operator_message(row.id, user.id, msg)
         finally:

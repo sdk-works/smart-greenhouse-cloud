@@ -7,6 +7,7 @@
  *   - 禁止 new Date() 直接解析不带时区的字符串
  */
 import axios from 'axios';
+import { safeReturnPath } from './workspaceLinks.mjs';
 
 const BASE_URL = process.env.REACT_APP_API_URL || '/api/v1';
 
@@ -31,7 +32,7 @@ api.interceptors.response.use(
     console.error('API Error:', err.response?.data?.detail || err.message);
     if (err.response?.status === 401 && !err.config?.url?.includes('/auth/login')) {
       localStorage.removeItem('token');
-      if (window.location.pathname !== '/login') window.location.replace('/login');
+      if (window.location.pathname !== '/login') window.location.replace('/login?returnTo=' + encodeURIComponent(safeReturnPath(window.location.pathname + window.location.search)));
     }
     return Promise.reject(err);
   }
