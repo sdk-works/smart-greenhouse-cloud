@@ -5,7 +5,7 @@ auth.py — 用户认证 & RBAC 权限 API（V9）
 import hashlib, secrets
 from typing import List, Optional
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, HTTPException, Header, status, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from pydantic import BaseModel
@@ -63,7 +63,17 @@ async def _gen_token(user_id: str) -> str:
 
 async def get_current_user(
     authorization: Optional[str] = Header(None),
+    request: Request = None,
 ) -> User:
+    from app.core.config import settings
+    if request is not None and getattr(request.state, "platform_user", None) is not None:
+        return request.state.platform_user
+    if not isinstance(authorization, str):
+        authorization = None
+    if not authorization and request is not None and settings.UNIFIED_PLATFORM_ENABLED:
+        cookie = request.cookies.get("jy_platform_session")
+        if cookie:
+            authorization = "Bearer " + cookie
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="请先登录")
     token = authorization.split(" ", 1)[1]
@@ -78,6 +88,20 @@ async def get_current_user(
         user = await _db.get(User, user_id)
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="用户不存在或已禁用")
+    if settings.UNIFIED_PLATFORM_ENABLED:
+        from app.models.platform_access import PlatformAccess
+        from app.core.platform_policy import principal_for, current_principal, required_capability
+        async with AsyncSessionLocal() as _db:
+            policy = await _db.get(PlatformAccess, user.id)
+        principal = principal_for(user, policy)
+        if request is not None:
+            required = required_capability(request.url.path, request.method)
+            if required:
+                principal.require(required)
+            request.state.platform_user = user
+            request.state.principal = principal
+        user._platform_principal = principal
+        current_principal.set(principal)
     return user
 
 
@@ -115,7 +139,7 @@ class UserOut(BaseModel):
 
 # ── 登录 ──────────────────────────────────────────────────────
 @router.post("/login")
-async def login(payload: LoginIn, db: AsyncSession = Depends(get_db)):
+async def login(payload: LoginIn, response: Response, db: AsyncSession = Depends(get_db)):
     r = await db.execute(select(User).where(User.username == payload.username))
     user = r.scalar_one_or_none()
     if not user or not _verify_password(payload.password, user.password_hash):
@@ -128,6 +152,10 @@ async def login(payload: LoginIn, db: AsyncSession = Depends(get_db)):
     token = await _gen_token(user.id)
     user.last_login = datetime.now(timezone.utc)
     await db.commit()
+    from app.core.config import settings
+    if settings.UNIFIED_PLATFORM_ENABLED:
+        response.set_cookie("jy_platform_session", token, httponly=True, secure=settings.AUTH_COOKIE_SECURE,
+                            samesite="strict", max_age=TOKEN_TTL_SECONDS, path="/")
     return {
         "token": token,
         "user_id": user.id,
@@ -138,7 +166,10 @@ async def login(payload: LoginIn, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/logout")
-async def logout(authorization: Optional[str] = Header(None)):
+async def logout(request: Request, response: Response, authorization: Optional[str] = Header(None)):
+    if not authorization and request.cookies.get("jy_platform_session"):
+        authorization = "Bearer " + request.cookies["jy_platform_session"]
+    response.delete_cookie("jy_platform_session", path="/")
     if authorization and authorization.startswith("Bearer "):
         token = authorization.split(" ", 1)[1]
         redis = await get_redis()
@@ -202,6 +233,7 @@ async def create_user(
         password_hash=_hash_password(payload.password),
         role=payload.role,
         created_by=user.id,
+        company_id=user.company_id,
     )
     db.add(new_user)
     await db.commit()
@@ -217,7 +249,11 @@ async def update_role(
 ):
     check_permission(user, "manage_users")
     target = await db.get(User, user_id)
-    if not target: raise HTTPException(status_code=404, detail="用户不存在")
+    from app.core.company_scope import can_access_company
+    if not target or not can_access_company(user, target.company_id):
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if target.role == UserRole.SUPER_ADMIN and user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="无权修改超级管理员")
     if role == UserRole.SUPER_ADMIN and user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="无权设置超级管理员")
     target.role = role
@@ -233,7 +269,11 @@ async def toggle_user(
 ):
     check_permission(user, "manage_users")
     target = await db.get(User, user_id)
-    if not target: raise HTTPException(status_code=404, detail="用户不存在")
+    from app.core.company_scope import can_access_company
+    if not target or not can_access_company(user, target.company_id):
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if target.role == UserRole.SUPER_ADMIN and user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="无权修改超级管理员")
     target.is_active = not target.is_active
     await db.commit()
     return {"success": True, "is_active": target.is_active}

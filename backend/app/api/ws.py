@@ -19,6 +19,7 @@ ws.py - WebSocket 实时推送服务
 import asyncio
 import logging
 import os
+import json
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 import redis.asyncio as aioredis
@@ -45,16 +46,19 @@ class ConnectionManager:
     def __init__(self):
         self.active = {}          # WebSocket -> company_id
         self._lock = asyncio.Lock()
+        self.tokens = {}
 
-    async def connect(self, ws: WebSocket, company_id: str):
+    async def connect(self, ws: WebSocket, company_id: str, token: str = None):
         await ws.accept()
         async with self._lock:
             self.active[ws] = company_id
+            self.tokens[ws] = token
         logger.info(f"[WS] 客户端连接 company={company_id}，当前连接数: {len(self.active)}")
 
     async def disconnect(self, ws: WebSocket):
         async with self._lock:
             self.active.pop(ws, None)
+            self.tokens.pop(ws, None)
         logger.info(f"[WS] 客户端断开，当前连接数: {len(self.active)}")
 
     async def broadcast(self, company_id: str, message: str):
@@ -65,6 +69,27 @@ class ConnectionManager:
         dead = []
         for ws in targets:
             try:
+                if settings.UNIFIED_PLATFORM_ENABLED:
+                    user = await _resolve_user(self.tokens.get(ws))
+                    if user is None or str(user.company_id) != str(company_id):
+                        await ws.close(code=4401);dead.append(ws);continue
+                    from app.models.platform_access import PlatformAccess
+                    from app.models.models import Greenhouse, Device
+                    from app.core.platform_policy import principal_for
+                    from sqlalchemy import select, or_
+                    async with AsyncSessionLocal() as db:
+                        policy=await db.get(PlatformAccess,user.id)
+                        p=principal_for(user,policy)
+                        if "greenhouse.read" not in p.capabilities:
+                            await ws.close(code=4403);dead.append(ws);continue
+                        data=json.loads(message)
+                        payload=data.get("data") if isinstance(data.get("data"),dict) else data
+                        gid=payload.get("greenhouse_id")
+                        if not gid and payload.get("device_id"):
+                            device=(await db.execute(select(Device).where(or_(Device.id==payload["device_id"],Device.device_id==payload["device_id"])))).scalars().first()
+                            gid=device.greenhouse_id if device else None
+                        if p.greenhouse_ids is not None and gid not in p.greenhouse_ids:
+                            continue
                 await ws.send_text(message)
             except Exception:
                 dead.append(ws)
@@ -73,6 +98,7 @@ class ConnectionManager:
             async with self._lock:
                 for ws in dead:
                     self.active.pop(ws, None)
+                    self.tokens.pop(ws, None)
 
     def count(self, company_id: str = None) -> int:
         if company_id is None:
@@ -195,7 +221,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(None)):
         return
 
     user_id = user.id
-    await manager.connect(websocket, company_id)
+    await manager.connect(websocket, company_id, token)
 
     async def _recheck():
         """独立定时复查：空闲连接也会被检查，不看客户端是否发消息。"""

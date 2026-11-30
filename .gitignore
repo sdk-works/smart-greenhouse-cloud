@@ -73,3 +73,10 @@ backup_*.sql
 .DS_Store
 *.swp
 *.egg-info/
+
+# Unified candidate: generated environments/assets and local preview data
+.venv/
+frontend/public/ai-assets/*.js
+frontend/public/ai-assets/*.css
+frontend/public/ai-assets/manifest.json
+preview-data/

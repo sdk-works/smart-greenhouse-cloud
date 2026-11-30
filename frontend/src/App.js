@@ -1,7 +1,12 @@
 import LoginPage from './pages/LoginPage';
+import AIWorkspace from './pages/AIWorkspace';
+import AccountAccess from './pages/AccountAccess';
+import {PlatformContext} from './services/PlatformContext';
+import {canOpen,firstAllowedPath} from './services/platformAccess.mjs';
+import api from './services/api';
 import React, { useState, useEffect, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
-import { Button, Badge, Avatar, Space, Typography, Dropdown, ConfigProvider, Tooltip, message, Drawer } from 'antd';
+import { Button, Badge, Avatar, Space, Typography, Dropdown, ConfigProvider, Tooltip, message, Drawer, Tabs, Result, Spin } from 'antd';
 import {
   DashboardOutlined, DatabaseOutlined, AppstoreOutlined,
   PictureOutlined, SettingOutlined, BellOutlined,
@@ -29,6 +34,12 @@ import { createWebSocket, authApi, userApi } from './services/api';
 const { Text } = Typography;
 
 const NAV = [
+  { key:'/ai/chat', icon:<RobotOutlined />, label:'AI 对话' },
+  { key:'/ai/documents', icon:<DatabaseOutlined />, label:'知识资料' },
+  { key:'/ai/images', icon:<PictureOutlined />, label:'AI 图像工具' },
+  { key:'/ai/reviews', icon:<TeamOutlined />, label:'专家审核' },
+  { key:'/ai/team', icon:<TeamOutlined />, label:'团队问答' },
+  { key:'/ai/settings', icon:<SettingOutlined />, label:'模型配置' },
   { key:'/dashboard',   icon:<DashboardOutlined />,       label:'园区总览'  },
   { key:'/greenhouses', icon:<EnvironmentOutlined />,    label:'大棚'  },
   { key:'/devices',     icon:<AppstoreOutlined />,       label:'设备台账' },
@@ -45,6 +56,7 @@ const NAV = [
 const C = { teal:'#00D9A5', tealDk:'#00A87A', border:'rgba(0,217,165,0.18)', muted:'#8aab9e', text:'#1a4a38' };
 
 const NAV_SECTIONS = [
+  {label:'AI 与知识',keys:['/ai/chat','/ai/documents','/ai/images','/ai/reviews','/ai/team','/ai/settings']},
   {label:'日常管理',keys:['/dashboard','/greenhouses','/field-monitor','/images']},
   {label:'现场作业',keys:['/deployments','/inspection-batches','/robot-control']},
   {label:'更多与管理',keys:['/data','/devices','/users','/settings']},
@@ -57,10 +69,10 @@ const NAV_ROLES = {
   '/users':['super_admin','admin'],
   '/settings':['super_admin'],
 };
-function Navigation({role,collapsed=false,onSelect=()=>{}}) {
+function Navigation({role,principal,collapsed=false,onSelect=()=>{}}) {
   const location=useLocation();
   return NAV_SECTIONS.map(section=>{
-    const items=section.keys.map(key=>NAV.find(n=>n.key===key)).filter(n=>!NAV_ROLES[n.key]||NAV_ROLES[n.key].includes(role));
+    const items=section.keys.map(key=>NAV.find(n=>n.key===key)).filter(n=>canOpen(principal,n.key));
     if(!items.length)return null;
     return <section key={section.label} aria-label={section.label}>
       {!collapsed&&<div style={{padding:'16px 12px 7px',fontSize:11,color:C.muted}}>{section.label}</div>}
@@ -70,38 +82,43 @@ function Navigation({role,collapsed=false,onSelect=()=>{}}) {
 }
 
 function WorkspaceSwitch() {
-  const location = useLocation();
-  const match = location.pathname.match(/^\/greenhouses\/([A-Za-z0-9_-]+)$/);
-  const href = workspaceLink(process.env.REACT_APP_AI_URL || 'https://ai.jyaigreenhouse.com', 'ai', match ? {greenhouse_id:match[1]} : null);
-  return <Dropdown trigger={['click']} menu={{items:[
-    {key:'current',label:'温室管理 · 当前工作空间',disabled:true},
-    {key:'ai',label:<a href={href} target="_blank" rel="noopener noreferrer">京阳 AI · 农业问答与知识</a>},
-    {key:'hint',label:'首次进入需分别登录',disabled:true},
-  ]}}><Button aria-label="切换工作空间" size="small">温室管理 ▾</Button></Dropdown>;
+  return <span style={{fontSize:13,fontWeight:700,color:C.tealDk}}>京阳智农</span>;
 }
+function AccessBoundary({principal,children}) {
+  const location=useLocation();
+  if(location.pathname==='/no-access') return <Result status="403" title="账号尚未获准使用任何功能" subTitle="请联系管理员配置功能与棚区范围。"/>;
+  if(!canOpen(principal,location.pathname)) return <Result status="403" title="当前账号无此功能权限"
+    extra={<Link to={firstAllowedPath(principal)}><Button type="primary">打开已授权功能</Button></Link>}/>;
+  return children;
+}
+function UnifiedAccounts(){return <Tabs destroyInactiveTabPane items={[
+  {key:'access',label:'功能与数据范围',children:<AccountAccess/>},
+  {key:'accounts',label:'账号与平台角色',children:<UserManage/>},
+]}/>;}
 
 // ── 侧边栏 ───────────────────────────────────────────────
-function Sider({ collapsed, onCollapse, role }) {
+function Sider({ collapsed, onCollapse, role, principal }) {
   return (
     <div style={{ width:collapsed?58:196, minHeight:'100vh', background:'rgba(255,255,255,0.82)', backdropFilter:'blur(20px)', borderRight:'1px solid '+C.border, display:'flex', flexDirection:'column', transition:'width 0.2s', position:'fixed', left:0, top:0, bottom:0, zIndex:100, boxShadow:'0 4px 12px rgba(0,100,70,0.06)' }}>
       <div onClick={onCollapse} style={{ height:60, display:'flex', alignItems:'center', padding:collapsed?'0 15px':'0 18px', borderBottom:'1px solid '+C.border, cursor:'pointer', gap:12 }}>
         <div style={{ width:28, height:28, borderRadius:8, background:'linear-gradient(135deg,'+C.teal+','+C.tealDk+')', display:'flex', alignItems:'center', justifyContent:'center', fontSize:16, color:'#fff', flexShrink:0 }}>🌿</div>
-        {!collapsed && <div style={{ fontSize:15, fontWeight:700, color:C.text }}>智慧温室平台</div>}
+        {!collapsed && <div style={{ fontSize:15, fontWeight:700, color:C.text }}>京阳智农 · 温室与 AI</div>}
       </div>
 
       <div style={{ flex:1, padding:'8px 6px', overflowY:'auto' }}>
-        <Navigation role={role} collapsed={collapsed}/>
+        <Navigation role={role} principal={principal} collapsed={collapsed}/>
       </div>
     </div>
   );
 }
 
 // ── 顶部栏 ───────────────────────────────────────────────
-function TopBar({ alerts, onClearAlerts, wsStatus, mobile, onMenu }) {
+function TopBar({ alerts, onClearAlerts, wsStatus, mobile, onMenu, principal }) {
   const location = useLocation();
   const title = NAV.find(n => location.pathname.startsWith(n.key))?.label || '控制台';
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try { await authApi.logout(); } catch { message.error("退出失败，请重试"); return; }
     localStorage.removeItem('token');
     message.success('已退出登录');
     window.location.href = '/login';
@@ -137,7 +154,7 @@ function TopBar({ alerts, onClearAlerts, wsStatus, mobile, onMenu }) {
           <div style={{ display:'flex', alignItems:'center', gap:8, cursor:'pointer' }}>
             <div style={{ width:32, height:32, borderRadius:'50%', background:'linear-gradient(135deg,'+C.teal+','+C.tealDk+')' }}>👤</div>
             <div>
-              <div style={{ fontSize:13, fontWeight:600 }}>管理员</div>
+              <div style={{ fontSize:13, fontWeight:600 }}>{principal?.username}</div>
               <div style={{ fontSize:11, color:'#888' }}>在线</div>
             </div>
           </div>
@@ -181,8 +198,16 @@ function VersionWatcher() {
 
 // ── 主布局 ───────────────────────────────────────────────
 function MainLayout() {
-  const [role,setRole]=useState(null);
-  useEffect(()=>{let active=true;userApi.getProfile().then(r=>{if(active)setRole(r.data.role);}).catch(()=>{});return()=>{active=false;};},[]);
+  const [principal,setPrincipal]=useState(null);
+  const role=principal?.role;
+  useEffect(()=>{
+    let active=true;
+    const load=()=>api.get('/platform/principal').then(r=>{if(active)setPrincipal(r.data);}).catch(()=>{});
+    const expired=()=>{localStorage.removeItem('token');window.location.replace('/login');};
+    load();const timer=setInterval(load,15000);
+    window.addEventListener('platform-session-expired',expired);
+    return()=>{active=false;clearInterval(timer);window.removeEventListener('platform-session-expired',expired);};
+  },[]);
   const [collapsed, setCollapsed] = useState(false);
   const [mobile, setMobile] = useState(() => window.innerWidth < 768);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -204,10 +229,11 @@ function MainLayout() {
 
   return (
     <RequireAuth>
-      <div style={{ display:'flex', minHeight:'100vh' }}>
-        {!mobile && <Sider role={role} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} />}
-        <Drawer title="智慧温室平台" placement="left" width={280} open={mobileOpen} onClose={()=>setMobileOpen(false)} styles={{body:{padding:10}}}>
-          <Navigation role={role} onSelect={()=>setMobileOpen(false)}/>
+      <PlatformContext.Provider value={principal}>
+      {!principal?<Spin tip="正在核对账号权限"/>:<div style={{ display:'flex', minHeight:'100vh' }}>
+        {!mobile && <Sider role={role} principal={principal} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} />}
+        <Drawer title="京阳智农 · 温室与 AI" placement="left" width={280} open={mobileOpen} onClose={()=>setMobileOpen(false)} styles={{body:{padding:10}}}>
+          <Navigation role={role} principal={principal} onSelect={()=>setMobileOpen(false)}/>
           <Link to="/landing" onClick={()=>setMobileOpen(false)} style={{display:'flex',alignItems:'center',gap:12,padding:'14px 12px',fontSize:16,color:C.tealDk,textDecoration:'none'}}><HomeOutlined />返回首页大屏</Link>
         </Drawer>
         <div style={{ 
@@ -218,9 +244,12 @@ function MainLayout() {
           flexDirection:'column',
           minHeight: '100vh'
         }}>
-          <TopBar alerts={alerts} onClearAlerts={() => setAlerts([])} wsStatus={wsStatus} mobile={mobile} onMenu={()=>setMobileOpen(true)} />
+          <TopBar principal={principal} alerts={alerts} onClearAlerts={() => setAlerts([])} wsStatus={wsStatus} mobile={mobile} onMenu={()=>setMobileOpen(true)} />
           <div style={{ flex:1, padding:mobile?8:16, overflow:'auto', minWidth:0 }}>
-            <Routes>
+            <AccessBoundary principal={principal}><Routes>
+              <Route path="/ai/:page" element={<AIWorkspace/>}/>
+              <Route path="/no-access" element={null}/>
+              <Route path="/landing" element={<LandingPage/>}/>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/greenhouses" element={<GreenhouseWorkbench />} />
               <Route path="/greenhouses/:greenhouseId" element={<GreenhouseWorkbench />} />
@@ -232,13 +261,14 @@ function MainLayout() {
               <Route path="/point-config" element={<Navigate to="/greenhouses" replace />} />
               <Route path="/data" element={<DataCenter />} />
               <Route path="/images" element={<ImageGallery />} />
-              <Route path="/users" element={<UserManage />} />
+              <Route path="/users" element={<UnifiedAccounts />} />
               <Route path="/settings" element={<SystemSettings />} />
-              <Route path="*" element={<Navigate to="/dashboard" replace />} />
-            </Routes>
+              <Route path="*" element={<Navigate to={firstAllowedPath(principal)} replace />} />
+            </Routes></AccessBoundary>
           </div>
         </div>
-      </div>
+      </div>}
+      </PlatformContext.Provider>
     </RequireAuth>
   );
 }
@@ -252,7 +282,6 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="/login" element={<LoginPage />} />
-          <Route path="/landing" element={<RequireAuth><LandingPage /></RequireAuth>} />
           <Route path="/*" element={<MainLayout />} />
         </Routes>
       </BrowserRouter>

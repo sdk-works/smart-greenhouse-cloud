@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     APP_NAME: str = "Smart Greenhouse Platform"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
+    UNIFIED_PLATFORM_ENABLED: bool = False
+    AUTH_COOKIE_SECURE: bool = True
     SECRET_KEY: str = 'SET_LOCALLY_DO_NOT_COMMIT'
     API_PREFIX: str = "/api/v1"
 

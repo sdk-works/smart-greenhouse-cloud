@@ -17,7 +17,7 @@ from app.api import (
     deployments, auth, point_configs, inspection_batches,
     workbench, teleop, teleop_ws, alarms,
     camera_photos, photo_catalog, dtu_v2,
-    device_health,
+    device_health, platform,
 )
 from app.api.auth import get_current_user
 
@@ -26,6 +26,7 @@ api_router = APIRouter()
 
 # ── 业务路由：统一强制登录（auth 前缀除外） ────────────────────
 _ROUTERS = [
+    (platform.router,           "/platform",           "统一平台与账号权限", True),
     (auth.router,               "/auth",               "Auth 认证&权限", False),
     (dashboard.router,          "/dashboard",          "Dashboard",                      True),
     (greenhouses.router,        "/greenhouses",        "Greenhouses",                    True),

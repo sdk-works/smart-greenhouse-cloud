@@ -4,7 +4,7 @@ import {useNavigate,useParams,useLocation} from 'react-router-dom';
 import {Alert,Button,Card,Checkbox,ConfigProvider,Descriptions,Empty,Form,Input,InputNumber,List,Modal,Popconfirm,Select,Space,Steps,Table,Tabs,Tag,Tooltip,Typography,message} from 'antd';
 import {DeleteOutlined} from '@ant-design/icons';
 import api,{greenhouseApi,formatUTCtoLocal as time} from '../services/api';
-import {workspaceLink} from '../services/workspaceLinks.mjs';
+import {usePlatform} from '../services/PlatformContext';
 import PlanDrawing from './PlanDrawing';
 import {MapWorkspace} from './PointConfigPage';
 import {formToLayout,layoutToForm} from './pointMapLayout';
@@ -47,7 +47,8 @@ export default function GreenhouseWorkbench(){
   useEffect(()=>{setData(null);setPoint(null);setTab('overview');load();},[load]);
   useEffect(()=>{if(!greenhouseId||tab==='config')return;const timer=setInterval(load,15000);return()=>clearInterval(timer);},[greenhouseId,tab,load]);
   const profile=data?.profile,doc=data?.map;
-  const aiLink=workspaceLink(process.env.REACT_APP_AI_URL||'https://ai.jyaigreenhouse.com','ai',{greenhouse_id:greenhouseId,metric});
+  const aiLink='/ai/chat?'+new URLSearchParams({greenhouse_id:greenhouseId||'',metric:metric||''});
+  const principal=usePlatform();
   const arrival=monitor?.latest_arrival,lastPoint=doc&&matchVisit(doc.points,arrival),stale=!monitor||staleArrival(arrival,Date.now());
   const saveProfile=async()=>{setBusy(true);try{const v=await form.validateFields();await api.put(`/workbench/greenhouses/${greenhouseId}/profile`,{name:v.name,location:v.location,crop_type:v.crop_type,description:v.description,structure:v.structure,covering:v.covering,actual_area:areaToM2(v.area_value,v.area_unit),layout:createLayout(v),revision:profile.revision});setEditing(false);await load();message.success('大棚档案已保存');}catch(e){if(!e.errorFields)message.error(err(e));}finally{setBusy(false);}};
   const delGreenhouse=async(id)=>{try{await api.delete(`/workbench/greenhouses/${id}`);message.success('大棚已删除（历史数据保留）');load();}catch(e){message.error(err(e));}};
@@ -58,8 +59,8 @@ export default function GreenhouseWorkbench(){
   const unbindDevice=async(rec)=>{try{await api.put(`/devices/${rec.id}`,{greenhouse_id:null});message.success('已解绑');load();}catch(e){message.error(err(e));}};
   return <ConfigProvider theme={{token:{colorPrimary:THEME,linkColor:THEME}}}>
   <Space className="greenhouse-workbench" direction="vertical" size={16} style={{width:'100%'}}>
-    <Card><Space wrap style={{width:'100%',justifyContent:'space-between'}}><div><Typography.Title level={3} style={{margin:0}}>{greenhouseId?profile?.name||'大棚工作台':'大棚工作台'}</Typography.Title><Typography.Text type="secondary">按大棚规划采集位置，按点位查看每次巡检</Typography.Text></div><Space wrap>{greenhouseId&&data&&<Button href={aiLink} target="_blank" rel="noopener noreferrer">问京阳 AI</Button>}{greenhouseId&&<Button onClick={()=>navigate('/greenhouses')}>全部大棚</Button>}<Button onClick={load}>重新加载</Button><Button type="primary" onClick={()=>setCreating(true)}>创建大棚</Button></Space></Space></Card>
-    {error&&<Alert type="error" message={error}/>}{greenhouseId&&data&&<Alert type="info" showIcon message="问京阳 AI：选择本棚、预览数据后再确认关联" description="跳转只携带棚区和指标，不会自动发送读数或照片。AI 可提供分析建议，设备操作仍在温室平台完成。"/>}
+    <Card><Space wrap style={{width:'100%',justifyContent:'space-between'}}><div><Typography.Title level={3} style={{margin:0}}>{greenhouseId?profile?.name||'大棚工作台':'大棚工作台'}</Typography.Title><Typography.Text type="secondary">按大棚规划采集位置，按点位查看每次巡检</Typography.Text></div><Space wrap>{greenhouseId&&data&&principal?.capabilities.includes("ai.chat")&&<Button onClick={()=>navigate(aiLink)}>AI 分析本棚</Button>}{greenhouseId&&<Button onClick={()=>navigate('/greenhouses')}>全部大棚</Button>}<Button onClick={load}>重新加载</Button><Button type="primary" onClick={()=>setCreating(true)}>创建大棚</Button></Space></Space></Card>
+    {error&&<Alert type="error" message={error}/>}{greenhouseId&&data&&<Alert type="info" showIcon message="问京阳 AI：选择本棚、预览数据后再确认关联" description="在平台内预览并确认关联本棚数据。AI 使用当前账号的棚区权限；设备操作仍需单独确认。"/>}
     {!greenhouseId?<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(250px,1fr))',gap:16}}>{greenhouses.map(g=><Card key={g.id} title={<Space size={6}>{g.name}{g.is_active===false&&<Tag>已停用</Tag>}{g.devices&&g.devices.total===0&&<Tag color="warning">缺设备</Tag>}</Space>} extra={<Space size={2}><Button type="link" size="small" onClick={()=>navigate(`/greenhouses/${g.id}`)}>进入工作台</Button><Popconfirm title="确认删除该大棚？" description="删除后列表不再显示；历史数据保留在数据库中。" onConfirm={()=>delGreenhouse(g.id)} okText="删除" cancelText="取消"><Tooltip title="删除大棚"><Button size="small" type="text" danger icon={<DeleteOutlined/>}/></Tooltip></Popconfirm></Space>}>
 <p>{g.location||'位置待完善'} · {g.crop_type||'作物待完善'}</p>
 <p>登记占地：{g.area==null?'待完善':`${g.area} ㎡ ≈ ${m2ToMu(g.area)} 亩`}</p>

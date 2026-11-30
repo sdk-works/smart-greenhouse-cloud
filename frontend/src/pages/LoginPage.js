@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import axios from 'axios';
+import {canOpen,firstAllowedPath} from '../services/platformAccess.mjs';
 import { safeReturnPath } from '../services/workspaceLinks.mjs';
 import { useNavigate, useLocation } from 'react-router-dom';
 
@@ -19,7 +20,9 @@ export default function LoginPage() {
       });
       localStorage.setItem('token', res.data.token);
       axios.defaults.headers.common['Authorization'] = 'Bearer ' + res.data.token;
-      navigate(safeReturnPath(new URLSearchParams(location.search).get('returnTo')), {replace:true});
+      const principal=(await axios.get('/api/v1/platform/principal',{headers:{Authorization:'Bearer '+res.data.token}})).data;
+      const requested=safeReturnPath(new URLSearchParams(location.search).get('returnTo'));
+      navigate(canOpen(principal,requested.split('?')[0])?requested:firstAllowedPath(principal), {replace:true});
     } catch (err) {
       alert(err.response?.data?.detail || '登录失败');
     } finally {
@@ -44,7 +47,7 @@ export default function LoginPage() {
         boxShadow: '0 10px 30px rgba(0,100,70,0.1)',
         backdropFilter: 'blur(10px)'
       }}>
-        <h2 style={{ textAlign: 'center', color: '#00A87A', marginBottom: 24 }}>智慧温室平台登录</h2>
+        <h2 style={{ textAlign: 'center', color: '#00A87A', marginBottom: 24 }}>京阳智农 · 统一登录</h2>
 
         <input
           value={username}

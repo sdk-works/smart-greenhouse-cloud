@@ -96,6 +96,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1000)
+from app.core.platform_middleware import PlatformMiddleware
+from app.core import platform_scope  # scoped ORM/legacy SQL enforcement
+app.add_middleware(PlatformMiddleware)
 
 # 静态文件服务（图片上传）
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
