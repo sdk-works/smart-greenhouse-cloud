@@ -65,3 +65,11 @@ backups/
 
 # Local acceptance output, not source data
 tests/regression/led2/*results.json
+
+# Main branch operational exclusions
+*.sql.gz
+backup_*.sql
+/tmp/
+.DS_Store
+*.swp
+*.egg-info/
