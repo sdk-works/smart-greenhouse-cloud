@@ -7,6 +7,7 @@ import {
   PictureOutlined, SettingOutlined, BellOutlined,
   UserOutlined, HomeOutlined, EnvironmentOutlined,
   DeploymentUnitOutlined, TeamOutlined, LogoutOutlined, MenuOutlined,
+  RobotOutlined,
 } from '@ant-design/icons';
 
 import LandingPage      from './pages/LandingPage';
@@ -18,6 +19,8 @@ import ImageGallery     from './pages/ImageGallery';
 import SystemSettings   from './pages/SystemSettings';
 import DeploymentPage   from './pages/DeploymentPage';
 import UserManage       from './pages/UserManage';
+import RobotControl     from './pages/RobotControl';
+import FieldMonitor      from './pages/FieldMonitor';
 // 旧点位入口统一转到大棚工作台，旧组件源文件保留。
 import InspectionBatchesPage from './pages/InspectionBatchesPage';
 import { createWebSocket, authApi } from './services/api';
@@ -28,6 +31,8 @@ const NAV = [
   { key:'/dashboard',   icon:<DashboardOutlined />,       label:'运营中心'  },
   { key:'/greenhouses', icon:<EnvironmentOutlined />,    label:'大棚工作台'  },
   { key:'/devices',     icon:<AppstoreOutlined />,       label:'机器人管理' },
+  { key:'/robot-control', icon:<RobotOutlined />,        label:'远程控制'  },
+  { key:'/field-monitor', icon:<EnvironmentOutlined />,  label:'现场监测'  },
   { key:'/deployments', icon:<DeploymentUnitOutlined />,label:'巡检任务'  },
   { key:'/inspection-batches', icon:<DeploymentUnitOutlined />,label:'巡检批次'  },
   { key:'/data',        icon:<DatabaseOutlined />,       label:'数据中心'  },
@@ -89,9 +94,9 @@ function TopBar({ alerts, onClearAlerts, wsStatus, mobile, onMenu }) {
         <div style={{ fontSize:16, fontWeight:600, color:C.text }}>{title}</div>
       </div>
       <div style={{ display:'flex', alignItems:'center', gap:16 }}>
-        {!mobile && <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:12, color: wsStatus==='connected'?C.tealDk:'#999' }}>
-          <div style={{ width:6, height:6, borderRadius:'50%', background:wsStatus==='connected'?C.teal:'#ccc' }} />
-          {wsStatus==='connected' ? '实时通道已连接' : '实时通道连接中...'}
+        {!mobile && <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:12, color: wsStatus==='connected'?C.tealDk:(wsStatus==='unauthorized'||wsStatus==='forbidden'?'#c0392b':'#999') }}>
+          <div style={{ width:6, height:6, borderRadius:'50%', background:wsStatus==='connected'?C.teal:(wsStatus==='unauthorized'||wsStatus==='forbidden'?'#c0392b':'#ccc') }} />
+          {wsStatus==='connected' ? '实时通道已连接' : (wsStatus==='unauthorized' ? '实时通道未登录' : wsStatus==='forbidden' ? '实时通道无权限' : '实时通道连接中...')}
         </div>}
 
         {!mobile && <Link to="/landing" style={{ display:'flex', alignItems:'center', gap:4, color:C.tealDk, textDecoration:'none', fontSize:12 }}>
@@ -191,6 +196,8 @@ function MainLayout() {
               <Route path="/greenhouses" element={<GreenhouseWorkbench />} />
               <Route path="/greenhouses/:greenhouseId" element={<GreenhouseWorkbench />} />
               <Route path="/devices" element={<DeviceManagement />} />
+              <Route path="/robot-control" element={<RobotControl />} />
+              <Route path="/field-monitor" element={<FieldMonitor />} />
               <Route path="/deployments" element={<DeploymentPage />} />
               <Route path="/inspection-batches" element={<InspectionBatchesPage />} />
               <Route path="/point-config" element={<Navigate to="/greenhouses" replace />} />

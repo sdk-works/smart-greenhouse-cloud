@@ -14,12 +14,12 @@ class Settings(BaseSettings):
     APP_NAME: str = "Smart Greenhouse Platform"
     APP_VERSION: str = "1.0.0"
     DEBUG: bool = False
-    SECRET_KEY: str = "SET_LOCALLY_DO_NOT_COMMIT"
+    SECRET_KEY: str = 'SET_LOCALLY_DO_NOT_COMMIT'
     API_PREFIX: str = "/api/v1"
 
     # PostgreSQL
-    DATABASE_URL: str = "postgresql+asyncpg://greenhouse:SET_LOCALLY_DO_NOT_COMMIT@localhost:5432/greenhouse"
-    DATABASE_SYNC_URL: str = "postgresql://greenhouse:SET_LOCALLY_DO_NOT_COMMIT@localhost:5432/greenhouse"
+    DATABASE_URL: str = 'postgresql+asyncpg://greenhouse:SET_LOCALLY_DO_NOT_COMMIT@localhost:5432/greenhouse'
+    DATABASE_SYNC_URL: str = 'postgresql://greenhouse:SET_LOCALLY_DO_NOT_COMMIT@localhost:5432/greenhouse'
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
@@ -28,8 +28,10 @@ class Settings(BaseSettings):
     MQTT_BROKER_HOST: str = "localhost"
     MQTT_BROKER_PORT: int = 1883
     MQTT_USERNAME: str = "admin"
-    MQTT_PASSWORD: str = "SET_LOCALLY_DO_NOT_COMMIT"
+    MQTT_PASSWORD: str = 'SET_LOCALLY_DO_NOT_COMMIT'
     MQTT_CLIENT_ID: str = "greenhouse-server"
+    # 隔离实例必须置 False：与生产同 client_id 会互相顶号断连（2026-11-17 事故教训）
+    MQTT_ENABLED: bool = True
     MQTT_TOPIC_PREFIX: str = "agri"
 
     # 图片上传本地存储

@@ -95,12 +95,16 @@ class DeviceResponse(BaseModel):
     device_type:      DeviceTypeEnum
     greenhouse_id:    Optional[str]  = None
     firmware_version: Optional[str]  = None
-    status:           DeviceStatusEnum
+    status:           Optional[DeviceStatusEnum] = None  # 旧记录NULL→前端显示未知；不默认在线
     last_seen:        Optional[datetime] = None
     config:           Optional[Dict]     = None
     created_at:       Optional[datetime] = None
     is_online:        bool                = False
     mqtt_topics:      Optional[Dict]     = None  # v6 新增
+    # 机器人运行时（电量/控制通道/会话/底盘状态）。非机器人设备为 None。
+    # 注意 is_online 只看 MQTT 遥测，而巡检车的数据走 teleop 设备 WS，
+    # 永远不会写 devices.last_seen —— 不补这一层，机器人管理页永远显示离线。
+    runtime:          Optional[Dict]     = None
     model_config = {"from_attributes": True}
 
 
@@ -110,6 +114,11 @@ class TelemetryResponse(BaseModel):
     device_id:       str
     greenhouse_id:   Optional[str]   = None
     timestamp:       datetime                   # 始终带 tzinfo (UTC)
+    msg_id:          Optional[str]   = None
+    sampled_at:      Optional[datetime] = None   # 契约v1.2 §5: 采样时间, 无可信时间为None
+    time_quality:    Optional[int]   = None      # 0=时间不可信(补传/无RTC), 1=可信
+    pressure:        Optional[float] = None      # kPa
+
     data_type:       Optional[str]   = None
     temperature:     Optional[float] = None
     humidity:        Optional[float] = None

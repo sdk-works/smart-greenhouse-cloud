@@ -1,6 +1,6 @@
 # 智慧大棚云端平台：版本管理
 
-公司内部项目，GitHub仓库必须保持Private；依赖及第三方源码的原许可证继续适用。
+按项目所有者2026-11-28的明确指示，GitHub仓库保持公开，仅上传脱敏源码和构建/测试说明；生产配置、凭据、数据库及设备采集数据不上传。依赖及第三方源码的原许可证继续适用。
 
 > ⚠️ **2026-10-17 核查发现：远端 `sdk-works/smart-greenhouse-cloud` 当前为 Public。**
 > 文档要求私有，实际公开，两者不一致。请立即在 GitHub → Settings → Danger Zone
@@ -110,7 +110,7 @@ gunzip -c greenhouse-YYYYMMDD-HHMMSS.sql.gz | sudo -u postgres psql greenhouse
 
 ## 六、待办（本次未做）
 
-- [ ] 将 GitHub 仓库改为 Private
+- [x] 所有者明确要求保持 Public（2026-11-28）；仅发布脱敏源码
 - [ ] Alembic 接管数据库迁移（当前 `create_all` 无法加字段/改约束）
 - [ ] HTTPS（当前为 HTTP 明文）
 - [ ] 固件侧 3 个 P0（见评估报告）：`FS_Recycle` 丢数据、`FS_FIXED_DIV1` 光照溢出、无效值未输出 null

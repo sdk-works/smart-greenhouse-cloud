@@ -9,24 +9,48 @@ mqtt_service.py — V9-Lite (aiomqtt v2.x 适配版)
   ⑥ 适配 aiomqtt v2.x 最新 API 规范
   ⑦ 【新增】十大规范：设备消息自动入库 event_standard_log
 """
-import asyncio, json, logging
+import asyncio, json, logging, re
+from app.mqtt.device_framing import DeviceJsonFrames
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Set
 import aiomqtt
 import os
 from types import SimpleNamespace
 from app.mqtt.dtu_wire import LineFramer, unpack
-from sqlalchemy import select, text
+from app.mqtt.dtu_v2_handler import handle_v2 as _handle_dtu_v2, matches_pending_hello
+from sqlalchemy import select, text, desc
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.redis import CacheService, get_redis
 from app.models.models import (
     Device, Telemetry, DeviceStatus, MappingSyncStatus, ActuatorCommand,
     ActuatorProfile, CommandStatus, NavPointDiscovery, RobotPointConfigRelease,
-    InspectionBatch, InspectionVisit,
+    InspectionBatch, InspectionVisit, Greenhouse, RawMessage,
 )
+from app.models.env_config import (
+    DeviceIdentity, DeviceIdentityHistory, EnvConfigRelease, EnvConfigAudit,
+    CommissionApproval, DeviceReportedConfig,
+    IdentityState, ReleaseStatus,
+)
+from app.core.env_commission_guard import (
+    APPROVAL_CONFIRMED, parse_commission_result, evaluate_commission_result,
+    parse_config_up, classify_config_result,
+)
+from app.schemas.env_config import EnvConfigStatusUp, EnvConfigResultUp
 
 logger = logging.getLogger(__name__)
+
+# 无公司归属的实时消息：不广播、不静默，累计计数 + 可追踪日志
+_pub_dropped_no_company = 0
+
+
+def _note_companyless(channel: str, ctx: str):
+    global _pub_dropped_no_company
+    _pub_dropped_no_company += 1
+    logger.warning(
+        f"[WS-PUB] 丢弃无公司归属消息 channel={channel} ctx={ctx} "
+        f"total={_pub_dropped_no_company}"
+    )
 
 
 def _parse_ts(ts) -> datetime:
@@ -42,6 +66,22 @@ def _parse_ts(ts) -> datetime:
 def _safe(v, t=dict): return v if isinstance(v, t) else (t() if t is dict else None)
 
 
+
+def _normalize_realtime_data(data):
+    """把原始报文 data 补上与数据库/前端一致的字段名，避免实时面板丢字段。
+
+    设备上报用 co2/light/ph，而 DB 列与前端面板用 co2_level/light_intensity/ph_value。
+    这里只补别名，不覆盖已有值，原始字段保留。
+    """
+    if not isinstance(data, dict):
+        return {}
+    out = dict(data)
+    for raw, norm in (("co2", "co2_level"), ("light", "light_intensity"), ("ph", "ph_value")):
+        if out.get(norm) is None and out.get(raw) is not None:
+            out[norm] = out[raw]
+    return out
+
+
 class MQTTService:
     def __init__(self):
         self._client: Optional[aiomqtt.Client] = None
@@ -49,6 +89,7 @@ class MQTTService:
         self._tasks: Set[asyncio.Task] = set()
         self._subscribed: Set[str] = set()
         self._seen_msg_ids: Set[str] = set()
+        self._device_frames = DeviceJsonFrames()
         # Only explicitly designated DTU topics use byte-stream framing.
         self._dtu_robots = set(filter(None, os.getenv('DTU_ROBOT_IDS', 'ROB001').split(',')))
         self._dtu_framers = {r: LineFramer() for r in self._dtu_robots}
@@ -77,11 +118,20 @@ class MQTTService:
             logger.error(f"[MQTT-V9] 指令失败: {e}"); return False
 
     async def publish_device_command(self, device_id: str, command: dict) -> bool:
-        """风机/水阀命令使用独立命名空间，QoS 1。"""
+        """风机/水阀命令使用独立命名空间，QoS 1。
+
+        env_* 下行双发：command（契约主题）+ ack（USR DTU 实际订阅主题，
+        2026-11-18 现场实证 JY001 DTU 未订阅 command）。固件按串口内容解析，
+        不认主题；非 env 命令不受影响。
+        """
         if not self._client or not self._client._connected: return False
+        body = json.dumps(command, ensure_ascii=False)
+        topics = [f"agri/device/{device_id}/command"]
+        if str(command.get("type", "")).startswith("env_"):
+            topics.append(f"agri/device/{device_id}/ack")
         try:
-            await self._client.publish(f"agri/device/{device_id}/command",
-                                       json.dumps(command, ensure_ascii=False), qos=1)
+            for t in topics:
+                await self._client.publish(t, body, qos=1)
             return True
         except Exception as e:
             logger.error(f"[CONTROL-V1] 指令发布失败: {e}"); return False
@@ -96,6 +146,43 @@ class MQTTService:
             return True
         except Exception as e:
             logger.error(f"[MQTT-V9] 配置下发失败: {e}"); return False
+
+    async def publish_dtu_v2_config(self, dtu_id: str, payload: dict,
+                                    device_code: str = "") -> bool:
+        """设备下行：按报文语义分主题，QoS1。
+
+        agri/device/{code}/down    身份分配 / 配置下发 / 上传确认
+        agri/device/{code}/control 控制命令
+
+        拆分目的：ACL 只能按主题授权，不能按报文 type 授权。合并成一个主题后
+        就无法表达「能改采集配置、但不能操作卷帘机」这类最小权限。
+        固件按 type 分派，两条主题对设备行为等价，拆分纯为权限与审计服务。
+
+        MQTT 身份统一用业务编号（JY002）；dtu_id 仅用于日志与审计，
+        SN 只做资产台账，不参与主题构造。
+        """
+        if not self._client or not self._client._connected:
+            return False
+        if not device_code:
+            logger.error("[DTU-V2] 下行缺少 device_code，拒绝发送 dtu=%s", dtu_id)
+            return False
+
+        typ = str(payload.get("type", ""))
+        # 控制类走 control，其余走 down
+        is_control = typ in {"control", "curtain_control", "cmd", "device_command"}
+        channel = "control" if is_control else "down"
+        topic = f"agri/device/{device_code}/{channel}"
+        body = json.dumps(payload, ensure_ascii=False) + "\n"
+        try:
+            await self._client.publish(topic, body, qos=1)
+            logger.info("[DTU-V2] 下行 dtu=%s code=%s type=%s ver=%s topic=%s",
+                        dtu_id, device_code, typ,
+                        payload.get("assignment_version"), topic)
+            return True
+        except Exception as e:
+            logger.error("[DTU-V2] 下行失败 topic=%s: %s", topic, e)
+            return False
+
 
     async def subscribe_device(self, device_id: str, greenhouse_id: str = ""):
         if not self._client or not self._client._connected: return
@@ -138,6 +225,7 @@ class MQTTService:
             logger.info("[MQTT-V9] ✅ 连接成功")
             await self._client.subscribe("agri/robot/+/up", qos=0)
             await self._client.subscribe("agri/device/+/up", qos=1)
+            await self._client.subscribe("agri/dtu/+/up", qos=1)
             self._subscribed.add("agri/robot/+/up")
             logger.info("[MQTT-V9] ✅ 订阅 agri/robot/+/up（统一单Topic）")
 
@@ -342,13 +430,35 @@ class MQTTService:
                          {'d': robot, 'm': msg, 'g': digest, 'k': kind})
 
     async def _dispatch_payload(self, message):
+        """DTU 透传可能把多帧 JSON（换行分隔）拼进同一条 MQTT 载荷，逐帧分发。"""
         topic = str(message.topic)
+        if re.fullmatch(r"agri/(device|dtu)/[A-Za-z0-9_-]{1,64}/up",topic):
+            for obj in self._device_frames.feed(topic,bytes(message.payload)):
+                await self._dispatch_payload_one(topic,obj)
+            return
+        raw = message.payload.decode("utf-8", "ignore")
         try:
-            payload = json.loads(message.payload.decode("utf-8"))
+            payload = json.loads(raw)
         except Exception:
-            logger.warning(f"[MQTT-V9] JSON解析失败 topic={topic}"); return
+            payload = None
+        if isinstance(payload, dict):
+            await self._dispatch_payload_one(topic, payload)
+            return
+        frames = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+        parsed = 0
+        for ln in frames:
+            try:
+                sub = json.loads(ln)
+            except Exception:
+                logger.warning(f"[MQTT-V9] JSON分帧解析失败 topic={topic}")
+                continue
+            if isinstance(sub, dict):
+                parsed += 1
+                await self._dispatch_payload_one(topic, sub)
+        if parsed == 0:
+            logger.warning(f"[MQTT-V9] JSON解析失败 topic={topic}")
 
-        if not isinstance(payload, dict): return
+    async def _dispatch_payload_one(self, topic: str, payload: dict):
 
         parts = topic.split("/")
         robot_id = parts[2] if len(parts) >= 3 else payload.get("device_id", "")
@@ -357,6 +467,15 @@ class MQTTService:
         msg_type = payload.get("type", "telemetry")
         # device 通道 telemetry 的重复/冲突检测交给 _handle_device_telemetry(事务锁+device_receipts+回ACK)
         # 不能走 _seen_msg_ids 内存拦截，否则重复上报不会回 stored ACK（契约 v1.2 §7）
+        # v2 DTU 固定 Topic：独立 handler，与 v1 agri/device 严格隔离
+        if topic.startswith("agri/dtu/"):
+            try:
+                handled = await _handle_dtu_v2(topic, payload, self)
+            except Exception as e:
+                logger.exception("[DTU-V2] handler error topic=%s", topic)
+                handled = False
+            if handled:
+                return
         is_device_telemetry = topic.startswith("agri/device/") and msg_type == "telemetry"
         if msg_id and not is_device_telemetry:
             if msg_id in self._seen_msg_ids:
@@ -368,6 +487,10 @@ class MQTTService:
             handled = True
             if topic.startswith("agri/device/") and msg_type in {"command_ack", "device_status"}:
                 handled = await self._handle_actuator_message(robot_id, payload)
+            elif topic.startswith("agri/device/") and msg_type in {
+                    "env_identity_hello", "env_identity_hello_v2", "env_identity_result_v2", "env_commission_result",
+                    "env_config_status", "env_config_result", "env_health"}:
+                handled = await self._handle_env_device_message(robot_id, msg_type, payload)
             elif msg_type == "telemetry":
                 if topic.startswith("agri/device/"):
                     handled = await self._handle_device_telemetry(robot_id, payload)
@@ -378,6 +501,10 @@ class MQTTService:
             elif msg_type == "state":      await self._handle_state(robot_id, payload)
             elif msg_type == "config_ack": await self._handle_config_ack(robot_id, payload)
             elif msg_type == "image":      await self._handle_image_notify(robot_id, payload)
+            elif msg_type == "env_config_status":
+                handled = await self._handle_env_config_status(robot_id, payload)
+            elif msg_type == "env_config_result":
+                handled = await self._handle_env_config_result(robot_id, payload)
             else: handled = False
             if not handled:
                 return
@@ -460,6 +587,55 @@ class MQTTService:
 
         return pm
 
+    # 跨时代 boot 重映射偏移：新时代帧存储侧 boot_id += 此值，避开旧板历史 msg_id
+    ERA_BOOT_OFFSET = 1_000_000
+
+    async def _era_stored_msg_id(self, db, device_id: str, msg_id: str):
+        """跨时代 msg_id 兼容（2026-11-18 JY001 撞车）。
+
+        背景：设备重新烧录后 flash 空白，commission floor=1 → boot_id=2，
+        与旧板历史 boot 1..888 的 msg_id 撞车（telemetry.msg_id 唯一索引 +
+        device_receipts 去重）。契约 §7 的"同号异内容拒绝"针对同会话重放；
+        重新烧录导致的 boot 复用不是重放，按原规则拒绝且不回 ACK，而固件
+        只认 msg_id 全等 + status=stored 的 ACK（其它一律忽略不推进 seq），
+        结果是设备无限重发、遥测管道卡死。
+
+        规则：设备最近一次成功 commission（env_commission_approvals.confirmed_at）
+        之后上报的帧，若 boot_id ≤ commission 之前该设备已用过的最大 boot_id
+        （legacy ceiling，从 commission 前的 device_receipts 行推导，排除已
+        重映射行），判定为新时代帧：存储侧 msg_id 重映射为
+        {device}/{boot+ERA_BOOT_OFFSET}/{seq}；ACK 仍回原始 msg_id（固件按
+        msg_id 全等匹配）。重映射确定性 → 同时代重放去重不受影响；boot 高于
+        ceiling 的帧不走重映射，维持 §7 严格拒绝；无 commission 记录的设备
+        不重映射（fail-safe 侧向拒绝）。
+
+        已知限制：若未来再次重新烧录且再次以低 floor commission（第二个时代
+        仍复用 boot ≤ ceiling），重映射键会与上一时代重映射行碰撞并被拒——
+        正确做法是每次 commission 把 floor 核到历史最大 boot 之上，本机制
+        只是 floor 核定失误时的安全网。
+        返回 (stored_msg_id, remapped: bool)。
+        """
+        parts = msg_id.rsplit('/', 2)
+        if len(parts) != 3 or not parts[1].isdigit() or not parts[2].isdigit():
+            return msg_id, False
+        boot = int(parts[1])
+        ca_row = (await db.execute(text(
+            "SELECT confirmed_at FROM env_commission_approvals "
+            "WHERE device_id=:d AND state='CONFIRMED' AND confirmed_at IS NOT NULL "
+            "ORDER BY confirmed_at DESC LIMIT 1"), {'d': device_id})).first()
+        if not ca_row:
+            return msg_id, False
+        legacy_row = (await db.execute(text(
+            "SELECT COALESCE(max(NULLIF(regexp_replace(split_part(msg_id,'/',2),"
+            "'[^0-9]','','g'),'')::bigint),0) FROM device_receipts "
+            "WHERE device_id=:d AND created_at < :t "
+            "AND NULLIF(regexp_replace(split_part(msg_id,'/',2),'[^0-9]','','g'),'')::bigint < :off"),
+            {'d': device_id, 't': ca_row[0], 'off': self.ERA_BOOT_OFFSET})).first()
+        legacy_max = int(legacy_row[0] or 0) if legacy_row else 0
+        if legacy_max > 0 and boot <= legacy_max:
+            return f"{parts[0]}/{boot + self.ERA_BOOT_OFFSET}/{parts[2]}", True
+        return msg_id, False
+
     async def _handle_device_telemetry(self, device_id: str, payload: dict):
         """固定终端(agri/device/{device_id}/up)遥测：业务ACK + (device_id,msg_id)唯一去重。
         契约 v1.2 §3/§5/§7。
@@ -467,6 +643,7 @@ class MQTTService:
         - 大棚归属由 Device 绑定决定，不信任 payload 自报 greenhouse_id。
         - 落库成功(事务提交)后才发布 stored ACK；重复只存一条仍回 stored；同号异内容拒绝。
         - time_quality=0 / sampled_at=0 时 sampled_at 存 NULL，不绘制成 1970。
+        - 跨时代 boot 复用（重新烧录）：存储键重映射，ACK 键保持原始 msg_id。
         """
         topic_id = str(payload.get("device_id") or "").strip()
         if topic_id and topic_id != device_id:
@@ -484,28 +661,63 @@ class MQTTService:
         ).hexdigest()
 
         received_at = datetime.now(timezone.utc)
-        data = _safe(payload.get("data"))
+        data = dict(_safe(payload.get("data")))
+        validity=data.get("valid")
+        if isinstance(validity,list):
+            names=("temperature","humidity","co2","light","pressure","soil_temperature","soil_moisture","soil_ec")
+            for i,name in enumerate(names):
+                if i>=len(validity) or type(validity[i]) not in (int,bool) or validity[i]!=1:
+                    data[name]=None
         time_quality = int(payload.get("time_quality", 0) or 0)
         sampled_at = None
         if time_quality and payload.get("sampled_at"):
             sampled_at = _parse_ts(payload.get("sampled_at"))
 
         async with AsyncSessionLocal() as db:
+            stored_msg_id, remapped = await self._era_stored_msg_id(db, device_id, msg_id)
+            if remapped:
+                logger.info(f"[DEV-ACK] 跨时代 boot 复用：存储键重映射 {msg_id} → {stored_msg_id}")
             await db.execute(text('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))'),
-                             {'key': 'device-receipt:' + device_id + ':' + msg_id})
+                             {'key': 'device-receipt:' + device_id + ':' + stored_msg_id})
             row = (await db.execute(
                 text('SELECT digest FROM device_receipts WHERE device_id=:d AND msg_id=:m'),
-                {'d': device_id, 'm': msg_id})).first()
-            if row:
-                if row[0] != digest:
-                    logger.warning(f"[DEV-ACK] msg_id 复用且内容不同 device={device_id} msg={msg_id}，冲突拒绝")
-                    await db.commit()
-                    return False
+                {'d': device_id, 'm': stored_msg_id})).first()
+            if row and row[0] == digest:
                 # 重复上报：不重复入库，仍回 stored
                 await db.commit()
                 await self._publish_device_ack(device_id, msg_id, "stored")
                 logger.info(f"[DEV-ACK] 重复上报已存在 device={device_id} msg={msg_id}，回 stored")
                 return True
+            if row and row[0] != digest and not remapped:
+                logger.warning(f"[DEV-ACK] msg_id 复用且内容不同 device={device_id} msg={stored_msg_id}，冲突拒绝")
+                await db.commit()
+                return False
+            # row 命中但为重映射键且摘要不同：不能立即拒绝——先查原始收据，
+            # 旧板同内容复活按重复处理；原始收据异内容/不存在才判同时代重放。
+            if row and row[0] != digest and remapped:
+                orig_row = (await db.execute(
+                    text('SELECT digest FROM device_receipts WHERE device_id=:d AND msg_id=:m'),
+                    {'d': device_id, 'm': msg_id})).first()
+                if orig_row and orig_row[0] == digest:
+                    await db.commit()
+                    await self._publish_device_ack(device_id, msg_id, "stored")
+                    logger.info(f"[DEV-ACK] 旧板同内容复活 device={device_id} msg={msg_id}，按重复回 stored")
+                    return True
+                logger.warning(f"[DEV-ACK] 重映射键同时代重放 device={device_id} msg={msg_id}，冲突拒绝")
+                await db.commit()
+                return False
+
+            if remapped:
+                # 重映射键未命中：查原始收据，旧板同内容复活按重复处理；
+                # 异内容（预期路径：新时代新数据）继续重映射落库
+                orig_row = (await db.execute(
+                    text('SELECT digest FROM device_receipts WHERE device_id=:d AND msg_id=:m'),
+                    {'d': device_id, 'm': msg_id})).first()
+                if orig_row and orig_row[0] == digest:
+                    await db.commit()
+                    await self._publish_device_ack(device_id, msg_id, "stored")
+                    logger.info(f"[DEV-ACK] 旧板同内容复活 device={device_id} msg={msg_id}，按重复回 stored")
+                    return True
 
             result = await db.execute(select(Device).where(Device.device_id == device_id))
             device = result.scalar_one_or_none()
@@ -518,6 +730,8 @@ class MQTTService:
             device.last_seen = datetime.now(timezone.utc)
 
             greenhouse_id = device.greenhouse_id
+            gh_row = await db.get(Greenhouse, greenhouse_id) if greenhouse_id else None
+            company_id = gh_row.company_id if gh_row else None
 
             # 契约 §3.2 顺序与字段映射
             t = Telemetry(
@@ -526,43 +740,77 @@ class MQTTService:
                 timestamp        = received_at,          # 服务器接收时间
                 sampled_at       = sampled_at,           # 采样时间，未知为 NULL
                 time_quality     = time_quality,
-                msg_id           = msg_id,
+                msg_id           = stored_msg_id,
                 data_type        = "telemetry",
                 temperature      = data.get("temperature"),
                 humidity         = data.get("humidity"),
                 soil_moisture    = data.get("soil_moisture"),
                 soil_temperature = data.get("soil_temperature"),
                 soil_ec          = data.get("soil_ec"),
+                soil_nitrogen    = data.get("soil_nitrogen"),
+                soil_phosphorus  = data.get("soil_phosphorus"),
+                soil_potassium   = data.get("soil_potassium"),
                 light_intensity  = data.get("light"),
                 co2_level        = data.get("co2"),
                 ph_value         = data.get("ph"),
+                pressure         = data.get("pressure"),
+                company_id       = company_id,
+                attribution_status = "resolved" if greenhouse_id else "pending",
                 raw_data         = payload,
             )
             db.add(t)
             await db.flush()
             await db.execute(text(
                 'INSERT INTO device_receipts(device_id,msg_id,digest,kind) VALUES(:d,:m,:g,:k)'),
-                {'d': device_id, 'm': msg_id, 'g': digest, 'k': 'telemetry'})
+                {'d': device_id, 'm': stored_msg_id, 'g': digest, 'k': 'telemetry'})
             await db.commit()
 
+            try:
+                async with AsyncSessionLocal() as rdb:
+                    rdb.add(RawMessage(
+                        msg_id=stored_msg_id, source="mqtt", device_id=device_id,
+                        received_at=received_at, payload=payload,
+                        payload_bytes=len(json.dumps(payload, ensure_ascii=False)),
+                        parse_status="stored", parser_version="v1"))
+                    await rdb.commit()
+            except Exception as e:
+                logger.warning(f"[RAW] 原始报文记录失败: {e}")
+
         await self._publish_device_ack(device_id, msg_id, "stored")
-        await self._push_realtime(device_id, greenhouse_id, received_at, data, {}, None)
+        await self._push_realtime(device_id, greenhouse_id, received_at, data, {}, None,
+                                  company_id=company_id)
         logger.info(f"[DEV-ACK] ✅ 遥测入库并回 stored device={device_id} msg={msg_id}")
         return True
 
     async def _publish_device_ack(self, device_id: str, msg_id: str, status: str):
-        """向 agri/device/{device_id}/ack 发布业务确认；retain=false。"""
+        """发布业务确认，双发 /ack 与 /down；retain=false。
+
+        【为什么要双发】
+        平台当前存在两代设备，订阅主题不同：
+          - v1 过渡设备（JY001，配置未迁移）：订阅 agri/device/{id}/ack
+          - v3 设备（JY002 起）：订阅 agri/device/{id}/down
+        只发其中一个，另一代设备就收不到确认 → 永久重发同一条记录，
+        pending 队列只涨不降，表现为「设备在线但数据不再更新」。
+        2026-11-25 曾因只发 /down 导致 JY001 中断约 1 小时。
+
+        为什么不做"按设备版本选主题"：
+        需要维护设备版本台账，设备改配置后要同步改代码，漏一处就中断。
+        双发是无状态且幂等的：设备按 JSON type 解析，收到不关心的一条会忽略，
+        不会造成重复入库（入库去重靠 msg_id + device_receipts）。
+
+        代价：每条 ACK 多一份几十字节的下行，可忽略。
+        """
         if not self._client:
             logger.warning(f"[DEV-ACK] MQTT client 未就绪，ACK 未发布 device={device_id} msg={msg_id}")
             return
         ack = dict(type="upload_ack", msg_id=msg_id, status=status)
-        try:
-            await self._client.publish(
-                f"agri/device/{device_id}/ack",
-                json.dumps(ack, separators=(",", ":")) + "\n",
-                qos=1, retain=False)
-        except Exception as e:
-            logger.error(f"[DEV-ACK] ACK 发布失败 device={device_id} msg={msg_id}: {e}")
+        body = json.dumps(ack, separators=(",", ":")) + "\n"
+        for ch in ("ack", "down"):
+            topic = f"agri/device/{device_id}/{ch}"
+            try:
+                await self._client.publish(topic, body, qos=1, retain=False)
+            except Exception as e:
+                logger.error(f"[DEV-ACK] ACK 发布失败 topic={topic} msg={msg_id}: {e}")
 
     async def _handle_telemetry(self, robot_id: str, payload: dict, digest=None):
         async with AsyncSessionLocal() as db:
@@ -613,6 +861,7 @@ class MQTTService:
                 light_intensity  = data.get("light") or data.get("light_intensity"),
                 co2_level        = data.get("co2") or data.get("co2_level"),
                 ph_value         = data.get("ph"),
+                pressure         = data.get("pressure"),
                 battery_level    = robot_status.get("battery"),
                 position_x       = _safe(robot_status.get("position"), dict).get("x") if robot_status.get("position") else None,
                 position_y       = _safe(robot_status.get("position"), dict).get("y") if robot_status.get("position") else None,
@@ -659,16 +908,34 @@ class MQTTService:
         try:
             redis = await get_redis()
             await redis.set(f"device:online:{robot_id}", "1", ex=120)
-            cache = CacheService(redis)
-            await cache.publish("telemetry_updates", {
-                "type": "heartbeat", "device_id": robot_id,
-                "battery": payload.get("battery"),
-                "status":  payload.get("status"),
-            })
+            company_id = await self._company_of(robot_id)
+            if not company_id:
+                _note_companyless("telemetry_updates", "heartbeat")
+            else:
+                cache = CacheService(redis, company_id=company_id)
+                await cache.publish("telemetry_updates", {
+                    "type": "heartbeat", "device_id": robot_id,
+                    "battery": payload.get("battery"),
+                    "status":  payload.get("status"),
+                })
         except Exception as e:
             logger.error(f"[MQTT-V9] 心跳Redis: {e}")
         logger.info(f"[MQTT-V9] 💓 心跳 robot={robot_id} batt={payload.get('battery')}%")
         return True
+
+    async def _company_of(self, device_id: str):
+        """topic 里的 device_id → 公司。WS 推送必须知道公司，否则只能落到 unknown
+        频道，而监听侧会丢弃 unknown —— 宁可这条实时消息推不出去，也不能推给错的公司。"""
+        try:
+            async with AsyncSessionLocal() as db:
+                row = (await db.execute(text(
+                    "SELECT g.company_id FROM devices d "
+                    "JOIN greenhouses g ON g.id = d.greenhouse_id "
+                    "WHERE d.device_id = :d LIMIT 1"), {"d": device_id})).first()
+            return row[0] if row else None
+        except Exception as e:
+            logger.error(f"[MQTT-V9] 查询设备公司失败 device={device_id}: {e}")
+            return None
 
     async def _handle_state(self, robot_id: str, payload: dict):
         pm = self._validate_point_mapping(payload)
@@ -677,7 +944,7 @@ class MQTTService:
                     + (f" @ {pm['chassis_point']}→{pm['greenhouse_point']}" if pm else ""))
         try:
             redis = await get_redis()
-            cache = CacheService(redis)
+            cache = CacheService(redis, company_id=await self._company_of(robot_id))
             await cache.publish("telemetry_updates", {
                 "type": "state", "device_id": robot_id,
                 "state": state, "task_id": payload.get("task_id"),
@@ -694,7 +961,7 @@ class MQTTService:
             await db.commit()
         try:
             redis = await get_redis()
-            cache = CacheService(redis)
+            cache = CacheService(redis, company_id=await self._company_of(robot_id))
             await cache.publish("config_ack_updates", {
                 "device_id": robot_id, "config_version": cv,
                 "mapping_sync_status": pm_ok,
@@ -722,25 +989,417 @@ class MQTTService:
                 release.sync_detail = payload
                 release.applied_at = datetime.now(timezone.utc)
 
+    # ---------- 环境采集配置闭环：设备上行（契约 jy.env.config/1.0） ----------
+    _ENV_UID_RE = re.compile(r"^[0-9A-F]{24}$")
+    _ENV_NONCE_RE = re.compile(r"^[0-9A-F]{16}$")
+
+    async def _handle_env_device_message(self, device_id: str, msg_type: str, payload: dict):
+        """设备通道（agri/device/{id}/up）env 类型入口：topic/body 身份必须一致。
+
+        例外：env_identity_hello_v2 允许 body.device_id 为空 —— 未分配的新板
+        本来就没有业务编号，强制一致会把所有新板挡在门外。该消息只登记
+        UID+nonce，不写遥测、不改归属，因此放宽是安全的。
+        """
+        body_dev = str(payload.get("device_id") or "").strip()
+        # device 通道兼容 V2 回执：固件走 agri/device/{id}/up 上报 result_v2，
+        # 而 V2 处理器只认 agri/dtu/ 前缀。构造等价 topic 复用标准路由，
+        # 让 env_identity_result_v2 能更新绑定表状态（否则永远卡 PENDING）。
+        if msg_type == "env_identity_result_v2":
+            try:
+                return await _handle_dtu_v2(
+                    f"agri/dtu/{device_id}/up", payload, self)
+            except Exception as e:
+                logger.exception("[ENV-V2] device 通道转 V2 回执失败 device=%s: %s",
+                                 device_id, e)
+                return False
+        if msg_type == "env_identity_hello_v2":
+            if body_dev and body_dev != device_id:
+                logger.warning("[ENV-CFG] hello_v2 身份冲突 拒绝 topic=%s body=%s",
+                               device_id, body_dev)
+                return False
+            return await self._handle_env_identity_hello_v2(device_id, payload)
+        if body_dev != device_id:
+            logger.warning("[ENV-CFG] 设备通道身份不一致 拒绝 topic=%s body=%s type=%s",
+                           device_id, body_dev, msg_type)
+            return False
+        if msg_type == "env_identity_hello":
+            return await self._handle_env_identity_hello(device_id, payload)
+        if msg_type == "env_commission_result":
+            return await self._handle_env_commission_result(device_id, payload)
+        if msg_type == "env_config_status":
+            return await self._handle_env_config_status(device_id, payload)
+        if msg_type == "env_config_result":
+            return await self._handle_env_config_result(device_id, payload)
+        if msg_type == "env_health":
+            # 健康事件：只记日志与事件流水，不入环境遥测
+            logger.info(
+                "[ENV-HLT] device=%s boot=%s identity_ready=%s box_age_ms=%s soil_age_ms=%s "
+                "box_err=%s soil_err=%s soil_proto=%s",
+                device_id, payload.get("boot_id"), payload.get("identity_ready"),
+                payload.get("box_age_ms"), payload.get("soil_age_ms"),
+                payload.get("box_error_total"), payload.get("soil_error_total"),
+                payload.get("soil_protocol"))
+            return True
+        return False
+
+    async def _handle_env_identity_hello_v2(self, device_id: str, payload: dict):
+        """v2 握手：只登记待审批，绝不自动绑定业务编号/棚区。
+
+        与 v1 hello 的区别：
+          - schema 必须为 2
+          - 允许 body.device_id 为空（未分配新板）
+          - 不写 device_identity_registry 的 bound_device_id，只记 UID+nonce
+        登记结果供 /api/v1/dtu-v2/{dtu_id}/assign 审批时使用。
+        """
+        if payload.get("schema") != 2:
+            logger.warning("[ENV-V2] hello_v2 schema 非 2，拒绝 device=%s schema=%s",
+                           device_id, payload.get("schema"))
+            return False
+        uid = str(payload.get("uid") or "").strip().upper()
+        nonce = str(payload.get("nonce") or "").strip().upper()
+        if len(uid) != 24 or any(c not in "0123456789ABCDEF" for c in uid):
+            logger.warning("[ENV-V2] hello_v2 UID 非法 device=%s uid=%r", device_id, uid)
+            return False
+
+        fw = str(payload.get("firmware_version") or "")[:64]
+        ver = int(payload.get("identity_version") or 0)
+        ready = bool(payload.get("identity_ready"))
+        pending = int(payload.get("pending_count") or 0)
+
+        from sqlalchemy import text as _text
+        async with AsyncSessionLocal() as db:
+            await db.execute(_text(
+                "CREATE TABLE IF NOT EXISTS dtu_v2_binding ("
+                " dtu_id VARCHAR(64) PRIMARY KEY, uid VARCHAR(24) NOT NULL,"
+                " device_id VARCHAR(100) UNIQUE, assignment_version INTEGER NOT NULL DEFAULT 0,"
+                " state VARCHAR(20) NOT NULL DEFAULT 'DISCOVERED',"
+                " last_nonce VARCHAR(32), operator VARCHAR(100),"
+                " created_at TIMESTAMPTZ NOT NULL DEFAULT now(),"
+                " updated_at TIMESTAMPTZ NOT NULL DEFAULT now())"))
+            row = (await db.execute(_text(
+                "SELECT uid, state, device_id, assignment_version, last_nonce FROM dtu_v2_binding WHERE dtu_id=:d FOR UPDATE"),
+                {"d": device_id})).first()
+            if row and row[0] != uid:
+                logger.warning("[ENV-V2] device=%s 的 UID 变更（%s -> %s），拒绝",
+                               device_id, row[0], uid)
+                await db.commit()
+                return False
+            if not row:
+                await db.execute(_text(
+                    "INSERT INTO dtu_v2_binding(dtu_id,uid,state,last_nonce,created_at,updated_at) "
+                    "VALUES(:d,:u,'DISCOVERED',:n,now(),now())"),
+                    {"d": device_id, "u": uid, "n": nonce or None})
+                logger.info("[ENV-V2] 新 DTU 登记待审批 device=%s uid=%s fw=%s",
+                            device_id, uid, fw)
+            else:
+                if matches_pending_hello(row, payload):
+                    dev = (await db.execute(_text(
+                        "SELECT id FROM devices WHERE device_id=:c"), {"c": row[2]})).first()
+                    if dev:
+                        await db.execute(_text(
+                            "UPDATE dtu_v2_binding SET state='REGISTERED',updated_at=now() WHERE dtu_id=:d"),
+                            {"d": device_id})
+                        logger.info("[ENV-V2] 在途审批经同启动握手确认 device=%s uid=%s ver=%s", device_id, uid, ver)
+                await db.execute(_text(
+                    "UPDATE dtu_v2_binding SET last_nonce=CASE WHEN state='ASSIGNMENT_PENDING' THEN last_nonce ELSE :n END, updated_at=now() WHERE dtu_id=:d"),
+                    {"n": nonce or None, "d": device_id})
+                logger.info("[ENV-V2] hello_v2 device=%s uid=%s state=%s ver=%s ready=%s pending=%s",
+                            device_id, uid, row[1], ver, ready, pending)
+            await db.commit()
+        return True
+
+    async def _handle_env_identity_hello(self, device_id: str, payload: dict):
+        """身份握手：未知 UID 只进待登记队列，不自动绑定/顶替。"""
+        uid = str(payload.get("uid") or "").strip().upper()
+        nonce = str(payload.get("nonce") or "").strip().upper()
+        if payload.get("schema") != 1:
+            logger.warning("[ENV-ID] hello schema 非 1 device=%s", device_id)
+            return False
+        if not self._ENV_UID_RE.match(uid):
+            logger.warning("[ENV-ID] hello UID 格式非法 device=%s uid=%r", device_id, uid)
+            return False
+        if payload.get("nonce_ready") and not self._ENV_NONCE_RE.match(nonce):
+            logger.warning("[ENV-ID] hello nonce 格式非法 device=%s nonce=%r", device_id, nonce)
+            return False
+        identity_ready = bool(payload.get("identity_ready"))
+        boot_id = int(payload.get("boot_id") or 0)
+        now = datetime.now(timezone.utc)
+        async with AsyncSessionLocal() as db:
+            ident = (await db.execute(select(DeviceIdentity).where(
+                DeviceIdentity.uid == uid))).scalar_one_or_none()
+            if ident is None:
+                db.add(DeviceIdentity(
+                    uid=uid, boot_id=boot_id,
+                    state=IdentityState.PENDING_REGISTER,
+                    last_nonce=nonce or None, last_hello_at=now,
+                    identity_ready=identity_ready))
+                logger.warning("[ENV-ID] 未知 UID 首报 hello，进入待登记队列 device=%s uid=%s nonce=%s",
+                               device_id, uid, nonce)
+            else:
+                if nonce:
+                    ident.last_nonce = nonce
+                ident.last_hello_at = now
+                ident.identity_ready = identity_ready
+                ident.boot_id = boot_id
+                if ident.state == IdentityState.REGISTERED and ident.bound_device_id != device_id:
+                    logger.warning("[ENV-ID] 已登记 UID 报自其他终端 uid=%s bound=%s report=%s",
+                                   uid, ident.bound_device_id, device_id)
+            await db.commit()
+        logger.info("[ENV-ID] hello device=%s uid=%s ready=%s boot=%s",
+                    device_id, uid, identity_ready, boot_id)
+        return True
+
+    async def _handle_env_commission_result(self, device_id: str, payload: dict):
+        """身份续接回执：必须匹配在途批准，ready/boot 严格，缺/坏 result 拒绝。"""
+        try:
+            rc = parse_commission_result(payload)
+        except ValueError as exc:
+            logger.warning("[ENV-ID] commission_result 字段非法 device=%s: %s", device_id, exc)
+            return False
+        if rc["device_id"] != device_id:
+            logger.warning("[ENV-ID] commission_result topic/body 身份不一致 device=%s", device_id)
+            return False
+        async with AsyncSessionLocal() as db:
+            # 批准请求按 nonce + device 唯一匹配，不再按 nonce 找任意 hello 记录
+            approval = (await db.execute(
+                select(CommissionApproval).where(
+                    CommissionApproval.device_id == device_id,
+                    CommissionApproval.nonce == rc["nonce"])
+                .order_by(CommissionApproval.created_at.desc()).limit(1)
+            )).scalar_one_or_none()
+            if approval is None:
+                logger.warning("[ENV-ID] commission_result 无在途批准 device=%s nonce=%s；拒绝登记",
+                               device_id, rc["nonce"])
+                return False
+            # 已绑定 UID 来自其他终端：立即拒绝并 return，禁止只日志后继续 apply
+            bound = (await db.execute(
+                select(DeviceIdentity).where(DeviceIdentity.uid == approval.uid)
+            )).scalar_one_or_none()
+            uid_bound_to = None
+            if bound is not None and bound.state == IdentityState.REGISTERED:
+                uid_bound_to = bound.bound_device_id
+            receipt = dict(rc)
+            receipt["uid"] = approval.uid
+            decision = evaluate_commission_result(
+                approval={"device_id": approval.device_id, "uid": approval.uid,
+                          "nonce": approval.nonce, "floor": approval.floor,
+                          "state": approval.state},
+                receipt=receipt,
+                uid_bound_to=uid_bound_to,
+            )
+            if decision["stop"] and not decision["accept"]:
+                logger.warning("[ENV-ID] commission_result 拒绝 device=%s uid=%s reason=%s",
+                               device_id, approval.uid, decision["reason"])
+                return False
+            if not decision["accept"]:
+                logger.warning("[ENV-ID] commission_result 无变更 device=%s reason=%s",
+                               device_id, decision["reason"])
+                return True
+            if bound is None:
+                logger.warning("[ENV-ID] commission_result 批准 UID 无台账记录 device=%s", device_id)
+                return False
+            # 幂等：已确认批准重复回执不重复建 history / 不改状态
+            if approval.state != APPROVAL_CONFIRMED:
+                bound.state = IdentityState.REGISTERED
+                bound.bound_device_id = device_id
+                bound.identity_ready = True
+                bound.boot_id = rc["boot_id"]
+                approval.state = APPROVAL_CONFIRMED
+                approval.confirmed_at = datetime.now(timezone.utc)
+                if decision["write_history"]:
+                    db.add(DeviceIdentityHistory(
+                        device_id=device_id, uid=bound.uid,
+                        bound_from=datetime.now(timezone.utc),
+                        operator="commission-receipt",
+                        reason=(f"approval={approval.id} result={rc['result']} "
+                                f"boot_id={rc['boot_id']} nonce={rc['nonce']}")))
+                db.add(EnvConfigAudit(
+                    device_id=device_id, version=0, action="commission_confirm",
+                    operator="device",
+                    note=(f"approval={approval.id} nonce={rc['nonce']} "
+                          f"floor={approval.floor} boot={rc['boot_id']} result={rc['result']}")))
+                await db.commit()
+                logger.info("[ENV-ID] ✅ 身份续接完成 device=%s uid=%s boot=%s",
+                            device_id, bound.uid, rc["boot_id"])
+            else:
+                await db.commit()  # 幂等重复，无任何写入
+        return True
+
+
+    def _reported_is_trusted(self, ident, robot_id: str, uid: str) -> bool:
+        """仅把没有绑定到其他终端的 UID 上报当作可信配置状态。"""
+        if ident is None:
+            return True  # 首次上报，未绑定，不顶替任何设备
+        if ident.state == IdentityState.REGISTERED and ident.bound_device_id != robot_id:
+            logger.warning("[ENV-CFG] UID 已绑定其他终端，不采信其配置状态 uid=%s bound=%s report=%s",
+                           uid, ident.bound_device_id, robot_id)
+            return False
+        return True
+
+    async def _upsert_reported(self, db, robot_id: str, uid: str, version: int,
+                               hash_str: str, boot_id: int, source: str) -> None:
+        """持久化设备已核实 reported_version/hash；只前进不回退（P0-3）。"""
+        rep = (await db.execute(select(DeviceReportedConfig).where(
+            DeviceReportedConfig.device_id == robot_id))).scalar_one_or_none()
+        if rep is None:
+            db.add(DeviceReportedConfig(
+                device_id=robot_id, uid=uid, reported_version=version,
+                reported_hash=hash_str, boot_id=boot_id, source=source,
+                reported_at=datetime.now(timezone.utc)))
+            return
+        if version < rep.reported_version:
+            logger.warning("[ENV-CFG] reported 版本回退忽略 device=%s 上报=%s 已存=%s",
+                           robot_id, version, rep.reported_version)
+            return
+        if version == rep.reported_version and hash_str != rep.reported_hash:
+            logger.warning("[ENV-CFG] reported 同版本指纹冲突 device=%s version=%s",
+                           robot_id, version)
+            return
+        rep.uid = uid
+        rep.reported_version = version
+        rep.reported_hash = hash_str
+        rep.boot_id = boot_id
+        rep.source = source
+        rep.reported_at = datetime.now(timezone.utc)
+
+    async def _handle_env_config_status(self, robot_id: str, payload: dict):
+        """固件上电/周期上报当前生效配置；reported 落库供版本分配使用。"""
+        try:
+            up = EnvConfigStatusUp(**payload)
+        except Exception as exc:
+            logger.warning("[ENV-CFG] status 字段不合规 robot=%s: %s", robot_id, exc)
+            return True
+        if up.device_id != robot_id:
+            logger.warning("[ENV-CFG] status 身份不一致 topic=%s payload=%s", robot_id, up.device_id)
+            return True
+        uid = str(up.uid).strip().upper()
+        if not self._ENV_UID_RE.match(uid):
+            logger.warning("[ENV-CFG] status UID 非法 robot=%s uid=%r", robot_id, uid)
+            return True
+        version = int(up.version)
+        hash_str = str(up.hash)
+        async with AsyncSessionLocal() as db:
+            ident = (await db.execute(select(DeviceIdentity).where(
+                DeviceIdentity.uid == uid))).scalar_one_or_none()
+            if ident is None:
+                db.add(DeviceIdentity(uid=uid, firmware=up.firmware,
+                    boot_id=int(up.boot_id or 0), state=IdentityState.PENDING_REGISTER))
+                logger.warning("[ENV-CFG] 未知 UID 首报，进入待登记队列 robot=%s uid=%s", robot_id, uid)
+            else:
+                ident.firmware = up.firmware
+                ident.boot_id = int(up.boot_id or 0)
+            if self._reported_is_trusted(ident, robot_id, uid):
+                await self._upsert_reported(db, robot_id, uid, version, hash_str,
+                                            int(up.boot_id or 0), "status")
+            # 在途版本：同版本同 hash 确认；设备已在更高版本则把在途结案，避免卡 PENDING
+            pending = (await db.execute(select(EnvConfigRelease).where(
+                EnvConfigRelease.device_id == robot_id,
+                EnvConfigRelease.status == ReleaseStatus.PENDING)
+                .order_by(desc(EnvConfigRelease.version)).limit(1))).scalar_one_or_none()
+            if pending:
+                if pending.version == version and str(pending.hash) == hash_str:
+                    pending.status = ReleaseStatus.APPLIED
+                    pending.applied_version = version
+                    pending.applied_hash = hash_str
+                    pending.applied_at = datetime.now(timezone.utc)
+                    db.add(EnvConfigAudit(device_id=robot_id, version=version,
+                        action="apply", operator="device",
+                        new_version=version, new_hash=hash_str,
+                        note="status 上报确认生效（result 丢失场景的补认）"))
+                elif version > pending.version:
+                    pending.status = ReleaseStatus.REJECTED
+                    pending.failure_reason = f"设备当前版本 {version} 高于在途版本 {pending.version}，在途作废"
+                    db.add(EnvConfigAudit(device_id=robot_id, version=pending.version,
+                        action="reject", operator="device", new_hash=pending.hash,
+                        note=pending.failure_reason))
+            await db.commit()
+        return True
+
+    async def _handle_env_config_result(self, robot_id: str, payload: dict):
+        """回执 version/hash 是"当前生效"，不是请求版本；旧版拒绝不永久卡 PENDING。"""
+        try:
+            up = EnvConfigResultUp(**payload)
+        except Exception as exc:
+            logger.warning("[ENV-CFG] result 字段不合规 robot=%s: %s", robot_id, exc)
+            return True
+        if up.device_id != robot_id:
+            logger.warning("[ENV-CFG] result 身份不一致 topic=%s payload=%s", robot_id, up.device_id)
+            return True
+        result_text = {1: "新生效", 0: "重复免写", -1: "参数错误", -2: "旧版本",
+                       -3: "同版本冲突", -4: "持久化失败", -5: "身份不匹配"}.get(
+            up.result, f"未知码{up.result}")
+        version = int(up.version)
+        hash_str = str(up.hash)
+        async with AsyncSessionLocal() as db:
+            rep = (await db.execute(select(DeviceReportedConfig).where(
+                DeviceReportedConfig.device_id == robot_id))).scalar_one_or_none()
+            pending = (await db.execute(select(EnvConfigRelease).where(
+                EnvConfigRelease.device_id == robot_id,
+                EnvConfigRelease.status == ReleaseStatus.PENDING)
+                .order_by(desc(EnvConfigRelease.version)).limit(1))).scalar_one_or_none()
+            action, _ = classify_config_result(
+                up.result,
+                result_version=version,
+                pending_version=pending.version if pending else None,
+                pending_hash_str=str(pending.hash) if pending else None,
+                result_hash_str=hash_str,
+            )
+            await self._upsert_reported(db, robot_id,
+                                        rep.uid if rep else "", version, hash_str,
+                                        rep.boot_id if rep else 0, "result")
+            if action == "APPLY" and pending is not None:
+                pending.status = ReleaseStatus.APPLIED
+                pending.applied_version = version
+                pending.applied_hash = hash_str
+                pending.applied_at = datetime.now(timezone.utc)
+                db.add(EnvConfigAudit(device_id=robot_id, version=version,
+                    action="apply", operator="device", new_version=version, new_hash=hash_str,
+                    note=f"设备回执 result={up.result}({result_text})"))
+            elif action == "REJECT_STALE" and pending is not None:
+                pending.status = ReleaseStatus.REJECTED
+                pending.failure_reason = f"设备拒绝/已超前 result={up.result}({result_text})；在途作废"
+                db.add(EnvConfigAudit(device_id=robot_id, version=pending.version,
+                    action="reject", operator="device", new_hash=pending.hash,
+                    note=pending.failure_reason))
+            elif action == "KEEP_PENDING" and pending is not None:
+                pending.failure_reason = f"设备暂不可写 result={up.result}({result_text})，保留 PENDING 待重试"
+                db.add(EnvConfigAudit(device_id=robot_id, version=pending.version,
+                    action="fail", operator="device", new_hash=pending.hash,
+                    note=pending.failure_reason))
+            elif pending is None:
+                logger.warning("[ENV-CFG] result 无在途 release device=%s version=%s result=%s",
+                               robot_id, version, up.result)
+            await db.commit()
+        logger.info("[ENV-CFG] result robot=%s version=%s result=%s(%s) action=%s",
+                    robot_id, version, up.result, result_text, action)
+        return True
+
     async def _handle_image_notify(self, robot_id: str, payload: dict):
         pm = self._validate_point_mapping(payload)
         logger.info(f"[MQTT-V9] 📷 图片通知 robot={robot_id} url={payload.get('image_url')}"
                     + (f" @ {pm['chassis_point']}" if pm else ""))
 
-    async def _push_realtime(self, device_id, greenhouse_id, ts, data, robot_status, pm):
+    async def _push_realtime(self, device_id, greenhouse_id, ts, data, robot_status, pm,
+                             company_id=None):
+        data = _normalize_realtime_data(data)
+        if company_id is None:
+            company_id = await self._company_of(device_id)
         try:
             redis = await get_redis()
-            cache = CacheService(redis)
+            cache = CacheService(redis, company_id=company_id)
             await cache.set_device_online(device_id, True)
             await cache.set_device_status(device_id, {
                 "online": True, "last_seen": datetime.now(timezone.utc).isoformat(),
                 "data": data, "robot_status": robot_status, "point_mapping": pm,
             })
-            await cache.publish("telemetry_updates", {
-                "device_id": device_id, "greenhouse_id": greenhouse_id,
-                "timestamp": ts.isoformat(), "data": data,
-                "robot_status": robot_status, "point_mapping": pm,
-            })
+            if not company_id:
+                _note_companyless("telemetry_updates", "realtime")
+            else:
+                await cache.publish("telemetry_updates", {
+                    "device_id": device_id, "greenhouse_id": greenhouse_id,
+                    "timestamp": ts.isoformat(), "data": data,
+                    "robot_status": robot_status, "point_mapping": pm,
+                })
         except Exception as e:
             logger.error(f"[MQTT-V9] Redis推送失败: {e}")
 

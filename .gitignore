@@ -1,32 +1,75 @@
-# 运行环境（不提交）
 .env
 .env.*
 !.env.example
-venv/
 __pycache__/
 *.py[cod]
-*.egg-info/
-.venv/
-
-# 运行数据（不提交）
-uploads/
 *.log
-logs/
 *.db
-*.sqlite3
-
-# 备份与临时
-backup_*.sql
-*.sql.gz
-/tmp/
-.gitignore.orig
-
-# 编辑器/系统
-.vscode/
+*.sqlite*
+venv/
+.venv/
+node_modules/
+frontend/build/
+uploads/
+backups/
+*.bak.*
 .idea/
+.vscode/
+
+# Managed repository exclusions
+**/node_modules/
+**/venv/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/build/
+**/install/
+**/dist/
+**/.next/
+**/log/
+**/logs/
+**/uploads/
+**/runs/
+**/maps/
+**/.env
+**/.env.*
+!**/.env.example
+*.pyc
+*.bag
+*.db3
+*.mcap
+*.pcd
+*.pt
+*.pth
+*.onnx
+*.rknn
+*.dump
+*.sqlite*
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+*.bundle
+*.zip
+*.tar.gz
+*.o
+*.axf
+*.hex
+*.bin
+*.crf
+*.d
+*.uvguix.*
+*.uvoptx
+*.bak*
+
+# Local acceptance output, not source data
+tests/regression/led2/*results.json
+
+# Main branch operational exclusions
+*.sql.gz
+backup_*.sql
+/tmp/
 .DS_Store
 *.swp
-
-# 前端构建产物
-frontend/build/
-frontend/node_modules/
+*.egg-info/
