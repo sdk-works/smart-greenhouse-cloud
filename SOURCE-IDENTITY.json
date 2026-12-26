@@ -1,0 +1,25 @@
+{
+  "path": "D:\\CompanyProjects\\smart-greenhouse-cloud",
+  "origin": "https://github.com/sdk-works/smart-greenhouse-cloud.git",
+  "branch": "main",
+  "upstream": "origin/main",
+  "head": "8199b298524dae40d1b62479c60e0316a62e122d",
+  "last_commit": "2026-11-30T08:08:55+08:00 Merge pull request #1 from sdk-works/release/envmon-led2-20261128",
+  "dirty_count": 0,
+  "dirty": [],
+  "remote_head": "8199b298524dae40d1b62479c60e0316a62e122d",
+  "remote_status": "PASS",
+  "remote_error": "",
+  "head_equal": true,
+  "branches": {
+    "refs/heads/feat/ai-workspace-integration-20261130": "16b90add5c649656fdf1fdd66e39b4571f5f8ede",
+    "refs/heads/feat/control-loop-v1-ws": "30b6d74b018b75a3e54d853872e273a6ce7779db",
+    "refs/heads/feat/unified-platform-20261130": "d9d42950b0fa27e133463a6a781ca237c3175dbf",
+    "refs/heads/feat/workbench-greenhouse-admin": "1aaa86b422b04a796dcdcf8a4f2ca4ad4eff271f",
+    "refs/heads/feat/ws-frontend-reconnect-4401": "3705347acf9bcb7779bfb1f64d8425aa002618ab",
+    "refs/heads/main": "8199b298524dae40d1b62479c60e0316a62e122d",
+    "refs/heads/master": "076342bf3ad7bbe485f337104a68687a912f4777",
+    "refs/heads/release/envmon-led2-20261128": "e13b37b83d25e3b0c80738d574f80c4ef4185323",
+    "refs/heads/runtime-reference-20261008": "a0ffce88dd8394028d81f0a3f9ceff5128fa06a4"
+  }
+}

@@ -1,0 +1,205 @@
+{
+  "notice": "All IDs and mapping are simulated. Do not bind these credentials/IDs to a real vehicle.",
+  "handshake": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "type": "hello",
+    "protocol_hash": "55d850aa817163346177f5c7dbdd14c8c99c76b1208a1379bffff67203be2689",
+    "mapping_hash": "337a156be6477bb853ac29c12610aa9a040a5adc6f9935a7ddc317a5e70a2476",
+    "profile_id": "slow_v1",
+    "robot_uptime_ms": 9000,
+    "capabilities": {
+      "forward": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      },
+      "reverse": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      },
+      "left": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      },
+      "right": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      },
+      "stop": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      }
+    }
+  },
+  "challenge": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "challenge",
+    "challenge_id": "44444444-4444-4444-8444-444444444444",
+    "challenge_seq": 1,
+    "issued_robot_ms": 10000,
+    "expires_robot_ms": 10300
+  },
+  "motion": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "motion",
+    "command_id": "55555555-5555-4555-8555-555555555555",
+    "seq": 1,
+    "action": "forward",
+    "profile_id": "slow_v1",
+    "mapping_hash": "337a156be6477bb853ac29c12610aa9a040a5adc6f9935a7ddc317a5e70a2476",
+    "challenge_id": "44444444-4444-4444-8444-444444444444",
+    "expires_robot_ms": 10300,
+    "deadman": true
+  },
+  "stop": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "stop",
+    "command_id": "66666666-6666-4666-8666-666666666666",
+    "seq": 2,
+    "reason": "operator_release"
+  },
+  "ack": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "command_ack",
+    "command_id": "55555555-5555-4555-8555-555555555555",
+    "seq": 1,
+    "phase": "ACCEPTED",
+    "code": "OK",
+    "robot_uptime_ms": 10100
+  },
+  "state": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "state",
+    "state_seq": 1,
+    "robot_uptime_ms": 10100,
+    "session_state": "READY",
+    "connection_state": "LIVE",
+    "chassis_control_mode": 34,
+    "nav_paused": true,
+    "capabilities": {
+      "forward": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      },
+      "reverse": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      },
+      "left": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      },
+      "right": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      },
+      "stop": {
+        "supported": true,
+        "verified": true,
+        "source": "simulation_fixture"
+      }
+    },
+    "profile_id": "slow_v1",
+    "mapping_hash": "337a156be6477bb853ac29c12610aa9a040a5adc6f9935a7ddc317a5e70a2476",
+    "protocol_hash": "55d850aa817163346177f5c7dbdd14c8c99c76b1208a1379bffff67203be2689",
+    "feedback_age_ms": 10,
+    "velocity": {
+      "vx_mps": 0,
+      "vy_mps": 0,
+      "wz_radps": 0,
+      "valid": true
+    },
+    "steering_rad": {
+      "front_left": 0,
+      "front_right": 0,
+      "rear_left": 0,
+      "rear_right": 0,
+      "valid": true
+    },
+    "battery_percent": 70,
+    "fault_codes": [],
+    "zero_homed": true,
+    "source_quality": {
+      "zero_homed": "user_reported",
+      "state": "simulation_fixture"
+    },
+    "stop_state": "STOP_CONFIRMED",
+    "last_received_seq": null,
+    "last_accepted_seq": null,
+    "last_serial_written_seq": null,
+    "last_applied_seq": null,
+    "deny_reasons": []
+  },
+  "lease_grant": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "lease_grant",
+    "operator_id": "demo_operator",
+    "profile_id": "slow_v1",
+    "protocol_hash": "55d850aa817163346177f5c7dbdd14c8c99c76b1208a1379bffff67203be2689",
+    "mapping_hash": "337a156be6477bb853ac29c12610aa9a040a5adc6f9935a7ddc317a5e70a2476",
+    "lease_valid_for_ms": 5000
+  },
+  "lease_ready": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "lease_ready",
+    "session_state": "READY",
+    "robot_uptime_ms": 9900
+  },
+  "lease_renew": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "lease_renew",
+    "renew_seq": 1,
+    "lease_valid_for_ms": 5000
+  },
+  "lease_revoke": {
+    "schema": "jy.robot.teleop/1.0",
+    "robot_id": "robot_demo_01",
+    "boot_id": "11111111-1111-4111-8111-111111111111",
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "lease_id": "33333333-3333-4333-8333-333333333333",
+    "type": "lease_revoke",
+    "reason": "operator_release"
+  }
+}

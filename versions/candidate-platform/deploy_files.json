@@ -1,0 +1,269 @@
+{
+  "policy": "REVIEW_PLATFORM_R1 final minimal deploy delta from production snapshot (inputs/cloud-current) to reviewed candidate (work/review-platform-r1/work/cloud); production config.py/settings.py/.env strictly excluded; tests and generated files excluded",
+  "production_snapshot": "inputs/cloud-current (excludes config.py/settings.py and DB; read-only)",
+  "candidate_source": "work/review-platform-r1/work/cloud (PLATFORM_BASELINE_R1 + PLATFORM_AUTH_R1 + PLATFORM_PG_R1 + REVIEW_PLATFORM_R1 fixes)",
+  "deploy_modified_count": 22,
+  "deploy_added_count": 12,
+  "deploy_total": 34,
+  "deploy_modified": [
+    {
+      "path": "app/api/__init__.py",
+      "action": "replace",
+      "candidate_sha256": "887e2f758de86bfac12ee389d127bb7c4a2d4423a8c032b6fdd6ae30cd7b5497",
+      "candidate_bytes": 7086,
+      "production_sha256": "53089f88c921a0b2dad342315d0fe80c51ee53bd6679dadba70a77977b7e89c9"
+    },
+    {
+      "path": "app/api/auth.py",
+      "action": "replace",
+      "candidate_sha256": "8c7ecafccc993ea8858ad3d45983027e58e7bcd95508cbe3f70baac2b21b6425",
+      "candidate_bytes": 13302,
+      "production_sha256": "5e6f8463318e16a0fe01bc07c84bff7959d8e814843de9c4275ecefc05ce6a21"
+    },
+    {
+      "path": "app/api/dashboard.py",
+      "action": "replace",
+      "candidate_sha256": "ad81a6c40e9bf74dce7caa6c1ba55da6d75c261015f42cd4e18c000aa043334b",
+      "candidate_bytes": 6537,
+      "production_sha256": "87cd806267e0173c59cf8ba05bc7e47783931990d671e12fdf3cf5ce1af67e9e"
+    },
+    {
+      "path": "app/api/deployments.py",
+      "action": "replace",
+      "candidate_sha256": "19eeb55ac7bd452db2020598f846d7c670fd1e52360c31df5dbbee4a2d0700e2",
+      "candidate_bytes": 15785,
+      "production_sha256": "8a96b1160256ecd10aebc69b6dba82ff2965ad3ac4aa3e1828bb38ff81ad0fbf"
+    },
+    {
+      "path": "app/api/device_health.py",
+      "action": "replace",
+      "candidate_sha256": "284bc7bc8dc008c0003ee1726fd4730e75324019ee4d2aecabc531468ccb0ea2",
+      "candidate_bytes": 26412,
+      "production_sha256": "0c8116584d38358707e0faf44f529a0e8d0880cf0be7e749a24efd717f5b9ec6"
+    },
+    {
+      "path": "app/api/images.py",
+      "action": "replace",
+      "candidate_sha256": "61b984c4737e27f706c6a6de8102c72b44959bac30c1fcbdfaa92a61334483ea",
+      "candidate_bytes": 12260,
+      "production_sha256": "98c74722c8325c3a58b64c85b20f5096800aca134b3c73e4e236b146c006df12"
+    },
+    {
+      "path": "app/api/inspection_batches.py",
+      "action": "replace",
+      "candidate_sha256": "eb778b351ce90c88a855bdbb92894ff71371d5a0df010ab40abe12f44d3fdedb",
+      "candidate_bytes": 5791,
+      "production_sha256": "ec68a93c70f9690c935045b0b78a912be6e4725cdb4b7a95693ae52d53225249"
+    },
+    {
+      "path": "app/api/photo_catalog.py",
+      "action": "replace",
+      "candidate_sha256": "8f950ef887289e79e8b8b0290fb3944a6ff3b79cac359ed69ada31adcd9b1436",
+      "candidate_bytes": 19465,
+      "production_sha256": "fecb3bcf602defc7ca4e26e764900f719569082667a1ad6f29e5f8c81b8a7639"
+    },
+    {
+      "path": "app/api/point_configs.py",
+      "action": "replace",
+      "candidate_sha256": "ec5876c63e8837d5e242f81fc274403e222eb899925d1f4df4da904927927b62",
+      "candidate_bytes": 20350,
+      "production_sha256": "d2470eaf0aa753d9cc8f7eae53e54f80792e5268e8e65a6c47a435a0da2315a4"
+    },
+    {
+      "path": "app/api/robot_patrol.py",
+      "action": "replace",
+      "candidate_sha256": "81eb2104ee72d2164c895662cf40b3a79998966e840a159f188eedae5dd419f7",
+      "candidate_bytes": 6735,
+      "production_sha256": "07396b83874de616ddfc07465d6fd4787d4e82a859e04d16dbdb52c3676d5fcc"
+    },
+    {
+      "path": "app/api/settings_api.py",
+      "action": "replace",
+      "candidate_sha256": "6047a76bf2721b16b73a11a9bcb8dd243a5233982842ca914d99678f9c477387",
+      "candidate_bytes": 12734,
+      "production_sha256": "ad7f9278cb03b02ccbd5ca9c7322697621b5f2a6af12c620d43df88e404c9d90"
+    },
+    {
+      "path": "app/api/tasks.py",
+      "action": "replace",
+      "candidate_sha256": "86fe408ed7b5fcc4eeedfdfa12c2080f36efe6739fdb43a0f6bc65c0ff225432",
+      "candidate_bytes": 7248,
+      "production_sha256": "4ad98f28ad26513774c0b59fb3047ffc17aab3b978c56a2034bce65bb4817fff"
+    },
+    {
+      "path": "app/api/telemetry.py",
+      "action": "replace",
+      "candidate_sha256": "1bee84c489845890874f05d9f053da89d9e4f606b96b1432a40f9e368b0c1832",
+      "candidate_bytes": 17849,
+      "production_sha256": "8042ca5b0204d870bdd9005df6d0f9867176212a3dca6c5855327d38831af769"
+    },
+    {
+      "path": "app/api/teleop_ws.py",
+      "action": "replace",
+      "candidate_sha256": "3e800c414d81c2eb814ee3c88cc94a4b1e65eacae5b9ea54c23c3448bbf5d886",
+      "candidate_bytes": 9815,
+      "production_sha256": "ffa14806c4d68dfc2f017aa8ef3934d0cb7ba5a2c0c2d182bc76867abedb5bd3"
+    },
+    {
+      "path": "app/api/waypoints.py",
+      "action": "replace",
+      "candidate_sha256": "cb29954018bd2866cff62b56784aaf885b97da93f8e18108a2c3e596f69f3b57",
+      "candidate_bytes": 5317,
+      "production_sha256": "86e1322593cc5c5da98c7d53a3a96b3924d6d4a4b17929d083e885c1cb247508"
+    },
+    {
+      "path": "app/api/ws.py",
+      "action": "replace",
+      "candidate_sha256": "6b8766f70077a9f7a2480c6613e7af3819637e1b05afb1c9d3a6e07aa9986890",
+      "candidate_bytes": 11199,
+      "production_sha256": "147544853cf612c6420a68f50a3dd24d01ab7923f2d5f1c75e83484ad9f312a2"
+    },
+    {
+      "path": "app/core/company_scope.py",
+      "action": "replace",
+      "candidate_sha256": "bb264c09b28bcc18d3d7adaf87c35d9153d5c89321495c0335fb1a0379139896",
+      "candidate_bytes": 4306,
+      "production_sha256": "75f83e95ea25e4effcd7c9f9fe0edb1cba431fe95b5f349c5b4756ada6c3d085"
+    },
+    {
+      "path": "app/core/database.py",
+      "action": "replace",
+      "candidate_sha256": "3cd5b269e9758cb9a00b5ceb3f06b9e9799ea4297a418becaa903bd0117e4b80",
+      "candidate_bytes": 2050,
+      "production_sha256": "9d687dfe0a7a2cd9ebce3db2bcde1aed93378c204d4834e042ad2f7d13d4075d"
+    },
+    {
+      "path": "app/models/models.py",
+      "action": "replace",
+      "candidate_sha256": "59a69e4ba6bfcc9094411d023bd50dfb19bbf6de304a59b60e74efc82c20c1ca",
+      "candidate_bytes": 39242,
+      "production_sha256": "3463407dfc1f4611bbc5f0fd65727f9f76da98979ce8c2932bfe3794fe657f12"
+    },
+    {
+      "path": "app/mqtt/mqtt_service.py",
+      "action": "replace",
+      "candidate_sha256": "3034f0f70c769b44f9f69af692eb65676bf5f84f62902243addc4c4323a11aaf",
+      "candidate_bytes": 80525,
+      "production_sha256": "ce9a5b35e10a0d35d84ff8ac58e6ecea7f8ccb91076a8ddd31f4fa67a60d921d"
+    },
+    {
+      "path": "main.py",
+      "action": "replace",
+      "candidate_sha256": "605f0b8d28d0ec1463bf9609febca0e9b79f7637a44d48eadeb7fddb2ef617a1",
+      "candidate_bytes": 4431,
+      "production_sha256": "a229e4593d461b108b67400eb907bae67b293295980fdfe993e79dda5304ce06"
+    },
+    {
+      "path": "requirements.txt",
+      "action": "replace",
+      "candidate_sha256": "23478550695ae85cda87a45cf0c46c8a45a1397773d4b04afaeb52440beddb88",
+      "candidate_bytes": 455,
+      "production_sha256": "11aaaac72d80fe0f10cdddbca1b2ec182f0ccb798e3fe228093189b04064bdd2"
+    }
+  ],
+  "deploy_added": [
+    {
+      "path": "app/api/photo_deletion.py",
+      "action": "add",
+      "candidate_sha256": "b822dc8333edf52155958e29e95d66b13e308f14c89b52a7b773f5c24eeb5cd4",
+      "candidate_bytes": 3581
+    },
+    {
+      "path": "app/api/platform.py",
+      "action": "add",
+      "candidate_sha256": "6181b54121f7205ec6310c975338380854f83d04a6cee2196c0eddaf9378c993",
+      "candidate_bytes": 10984
+    },
+    {
+      "path": "app/core/platform_middleware.py",
+      "action": "add",
+      "candidate_sha256": "018bdce33f21fab2eaf78c60c58282f574f840ed3697bb8a0e23e0617c9e93bb",
+      "candidate_bytes": 3072
+    },
+    {
+      "path": "app/core/platform_policy.py",
+      "action": "add",
+      "candidate_sha256": "9b4285f8813fad3d903d58ed2d7bd058311d1e764e6bbac8c44178a19cf2e939",
+      "candidate_bytes": 4490
+    },
+    {
+      "path": "app/core/platform_scope.py",
+      "action": "add",
+      "candidate_sha256": "a1c7b485509f8e34bcc0a4316cac8fa4d240b8717f27f09013f98ee665d881e9",
+      "candidate_bytes": 8474
+    },
+    {
+      "path": "app/models/platform_access.py",
+      "action": "add",
+      "candidate_sha256": "becdd2db7bbf30ef758139862a48446def5af1ae500b3113b9eb70a943662f6f",
+      "candidate_bytes": 781
+    },
+    {
+      "path": "app/mqtt/telemetry_time.py",
+      "action": "add",
+      "candidate_sha256": "f08119334ccad02101595a0ca556627f4cd5275cb462f741ca46f5e60004e165",
+      "candidate_bytes": 8474
+    },
+    {
+      "path": "ops/backup_db.sh",
+      "action": "add",
+      "candidate_sha256": "e8ce1e3bf00392922201102bb8888f524c18618b2ecd68cfe69031dfb97341bc",
+      "candidate_bytes": 848
+    },
+    {
+      "path": "ops/backup_restore.py",
+      "action": "add",
+      "candidate_sha256": "367638b245d7e5fb77bb52fb8f5f61a125cadd5a5e15c10148e4efcc8b337b04",
+      "candidate_bytes": 25970
+    },
+    {
+      "path": "ops/migrations/20261224_telemetry_time_meta.sql",
+      "action": "add",
+      "candidate_sha256": "332740bd799250263b9af5d6e93c7f71a198fabfe44a6ab7991410d9ee6218c8",
+      "candidate_bytes": 1107
+    },
+    {
+      "path": "ops/migrations/20261226_photo_catalog_deletions.sql",
+      "action": "add",
+      "candidate_sha256": "b5e6d40c3b354dbcb240ae0b50619f7049ecb62e9b17b604f004d59a9f4b1b74",
+      "candidate_bytes": 625
+    },
+    {
+      "path": "ops/migrations/20261226_telemetry_time_meta_unique.sql",
+      "action": "add",
+      "candidate_sha256": "509e7d4af005701a2e15b3e681a4c1a55d8d0539f6930313408a1a11b016d542",
+      "candidate_bytes": 891
+    }
+  ],
+  "line_ending_only_excluded": [
+    "app/api/devices.py",
+    "app/api/dtu_v2.py",
+    "app/db/session.py",
+    "app/mqtt/device_framing.py",
+    "app/mqtt/dtu_v2_handler.py"
+  ],
+  "excluded": [
+    {
+      "path": "app/core/config.py",
+      "reason": "isolated-test overlay; MUST NOT overwrite production config"
+    }
+  ],
+  "production_only_untouched_count": 50,
+  "review_fix_files": [
+    "app/api/images.py",
+    "app/api/photo_deletion.py",
+    "app/core/platform_scope.py",
+    "ops/backup_restore.py"
+  ],
+  "migrations_required_order": [
+    "ops/migrations/20261224_telemetry_time_meta.sql (if not yet applied)",
+    "ops/migrations/20261226_telemetry_time_meta_unique.sql",
+    "ops/migrations/20261226_photo_catalog_deletions.sql"
+  ],
+  "test_files_not_deployed": [
+    "tests/cloud/test_review_platform_r1.py",
+    "tests/cloud/test_stage_auth_r1.py",
+    "tests/cloud/test_stage_pg_r1.py"
+  ],
+  "production_status": "NOT_DEPLOYED"
+}

@@ -1,0 +1,27 @@
+{
+  "snapshot_date": "2026-12-26",
+  "branch": "archive/20261226-all-versions",
+  "versions": [
+    "candidate-platform",
+    "cloud-runtime",
+    "local-development",
+    "local-sanitized-history",
+    "platform-runtime"
+  ],
+  "secret_redactions": {
+    "versions/cloud-runtime/simulator.py": 1,
+    "versions/cloud-runtime/sim_device.py": 1,
+    "versions/local-development/BASELINE.json": 2,
+    "versions/local-development/install.sh": 1,
+    "versions/local-development/update.sh": 2,
+    "versions/local-development/backend/simulator.py": 1,
+    "versions/local-development/backend/sim_device.py": 1,
+    "versions/local-development/docs/releases/20261128-led2/FREEZE.json": 2,
+    "versions/local-sanitized-history/install.sh": 1,
+    "versions/local-sanitized-history/update.sh": 2,
+    "versions/local-sanitized-history/backend/simulator.py": 1
+  },
+  "excluded": "secrets, env, credentials, DB/customer/media/maps/runtime data, dependencies/build outputs and >5MB files; source archives only",
+  "production_changed": false,
+  "tests": "NOT RUN: archive only; use original candidate test evidence; sanitized files not deployment artifacts"
+}

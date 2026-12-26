@@ -1,0 +1,368 @@
+{
+  "schema": "jy.robot.teleop/1.0",
+  "protocol_hash": "55d850aa817163346177f5c7dbdd14c8c99c76b1208a1379bffff67203be2689",
+  "fixture": "message_examples.json",
+  "notice": "Behavioural vectors; both implementations must execute them. This file is not a passing test report.",
+  "cases": [
+    {
+      "id": "V01",
+      "name": "正常前进按住松手",
+      "given": "READY且映射verified，now=10100",
+      "when": "发送motion后stop",
+      "expected": "运动可接受；随后停止并按反馈确认；无重复启动",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V02",
+      "name": "有效期内后退",
+      "given": "reverse映射verified",
+      "when": "action=reverse",
+      "expected": "使用验证过的负向映射；旧前进试验profile不被放宽",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V03",
+      "name": "左右与遥控对照",
+      "given": "left/right映射verified",
+      "when": "分别测试左右",
+      "expected": "与映射配置一致；不预设横移或原地转",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V04",
+      "name": "未验证动作",
+      "given": "left verified=false",
+      "when": "action=left",
+      "expected": "REJECTED ACTION_UNSUPPORTED，零非零输出",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V05",
+      "name": "非READY",
+      "given": "session_state=REQUESTED",
+      "when": "发送motion",
+      "expected": "REJECTED SESSION_NOT_READY",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V06",
+      "name": "旧boot",
+      "given": "boot_id与当前不同",
+      "when": "发送motion",
+      "expected": "REJECTED BOOT_MISMATCH",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V07",
+      "name": "过期租约",
+      "given": "当前lease已到期",
+      "when": "发送motion",
+      "expected": "REJECTED LEASE_EXPIRED并请求停",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V08",
+      "name": "旧session",
+      "given": "session_id已撤销",
+      "when": "发送motion",
+      "expected": "REJECTED SESSION_REVOKED，不复活",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V09",
+      "name": "挑战到期边界",
+      "given": "now_robot_ms=10300",
+      "when": "发送motion",
+      "expected": "REJECTED COMMAND_EXPIRED，不刷新看门狗",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V10",
+      "name": "未知挑战",
+      "given": "challenge_id不存在缓存",
+      "when": "发送motion",
+      "expected": "REJECTED CHALLENGE_INVALID",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V11",
+      "name": "伪造挑战有效期",
+      "given": "原expires=10300",
+      "when": "改expires=99999",
+      "expected": "REJECTED CHALLENGE_INVALID",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V12",
+      "name": "无按住",
+      "given": "action=forward",
+      "when": "deadman=false",
+      "expected": "REJECTED DEADMAN_REQUIRED",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V13",
+      "name": "同包重复",
+      "given": "原motion已接受",
+      "when": "重复同command_id同内容",
+      "expected": "旧ACK可返回，无新动作且不刷新看门狗",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V14",
+      "name": "同ID异内容",
+      "given": "原motion已接受",
+      "when": "同command_id改action=reverse",
+      "expected": "REJECTED IDEMPOTENCY_CONFLICT",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V15",
+      "name": "乱序包",
+      "given": "last_nonzero_seq=5",
+      "when": "新ID seq=4非零",
+      "expected": "REJECTED OLD_SEQUENCE",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V16",
+      "name": "停止不能被seq挡",
+      "given": "同一当前合法会话，last_nonzero_seq=5",
+      "when": "stop seq=2，无挑战",
+      "expected": "执行停车；非零seq水位不倒退",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V17",
+      "name": "无新有效帧",
+      "given": "运动中last_valid_nonzero_ms=10100",
+      "when": "now=10300且没有新有效帧",
+      "expected": "请求停；旧包/heartbeat不能续命",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V18",
+      "name": "C2反馈失联",
+      "given": "运动中反馈年龄达到300ms",
+      "when": "无新C2",
+      "expected": "FEEDBACK_STALE并请求停；不报STOP_CONFIRMED",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V19",
+      "name": "两个操作者抢占",
+      "given": "同一robot无租约",
+      "when": "两个创建请求并发",
+      "expected": "仅一个有效租约；另一CONTROL_BUSY",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V20",
+      "name": "申请幂等",
+      "given": "同actor/robot/request_id",
+      "when": "并发同内容及异内容",
+      "expected": "同内容同session；异内容IDEMPOTENCY_CONFLICT",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V21",
+      "name": "现场遥控抢占",
+      "given": "远程ACTIVE",
+      "when": "C2切现场遥控0x11",
+      "expected": "LOCAL_OVERRIDE，撤销远程，不继续外部enable=1抢控",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V22",
+      "name": "重连与进程重启",
+      "given": "运动中断网或重启",
+      "when": "恢复连接/boot变化",
+      "expected": "旧会话终止，新挑战新申请；不续跑",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V23",
+      "name": "页面后台及停止可点",
+      "given": "页面生成其他请求busy",
+      "when": "pointercancel/blur/hidden/独立stop",
+      "expected": "立即撤销意图；停止不被busy挡住；不自动复按",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V24",
+      "name": "单次长按",
+      "given": "按住超过5000ms",
+      "when": "持续发有效新帧",
+      "expected": "请求停；必须看到松开再新按，不自动计时重置",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V25",
+      "name": "无停车确认",
+      "given": "stop后反馈缺失或仍非零",
+      "when": "超过2000ms",
+      "expected": "FAULTED STOP_UNCONFIRMED，禁止新非零",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V26",
+      "name": "停稳反馈",
+      "given": "新鲜反馈满足速度阈值",
+      "when": "连续300ms",
+      "expected": "STOP_CONFIRMED但标反馈推定，不冒称独立机械测量",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V27",
+      "name": "非法消息",
+      "given": "含重复键/NaN/布尔seq/未知控制字段/超长",
+      "when": "分别注入",
+      "expected": "BAD_MESSAGE或TOO_LONG，零非零输出",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V28",
+      "name": "协议或映射变动",
+      "given": "握手hash不匹配",
+      "when": "申请或发送motion",
+      "expected": "CONTRACT_MISMATCH/MAPPING_MISMATCH，不READY",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V29",
+      "name": "未登录和ticket重放",
+      "given": "无身份/过期或已消费ticket",
+      "when": "连接/控制",
+      "expected": "401/4401；观察者403/4403；无速度转发",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    },
+    {
+      "id": "V30",
+      "name": "代理/主控独立停车",
+      "given": "模拟和实车分开记录",
+      "when": "终止代理进程并观察",
+      "expected": "软件模拟有停车路径；主控独立断串口停车必须实车证据，缺失不能假通过",
+      "levels": [
+        "unit_or_mock",
+        "integration"
+      ],
+      "result": "NOT_RUN"
+    }
+  ]
+}
