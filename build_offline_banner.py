@@ -65,13 +65,25 @@ SECTION_OLD = 'className:"customer-overview",children:[(0,gC.jsxs)("header",{cla
 DATATIME_OLD = 'className:"customer-data-time",children:["\\u6570\\u636e\\u65f6\\u95f4 ",(0,gC.jsx)("time",{dateTime:e.data_at,children:vC.format(new Date(e.data_at))})]})'
 DATATIME_NEW = 'className:"customer-data-time",children:["\\u6570\\u636e\\u65f6\\u95f4 ",(0,gC.jsx)("time",{dateTime:e.data_at,style:jyHomeStale(e.data_at)?{color:"#C73535",fontWeight:700}:void 0,children:vC.format(new Date(e.data_at))}),jyHomeStale(e.data_at)?" \\u00b7 \\u5df2\\u505c\\u6b62\\u66f4\\u65b0":null]})'
 STALE_FN = """function jyHomeStale(t){if(!t)return false;const d=Date.now()-new Date(t).getTime();return Number.isFinite(d)&&d>1800000;}
+function jyTop(el){let n=el&&el.parentElement;while(n&&n!==document.body){if(n.scrollHeight>n.clientHeight+4&&n.scrollTop>0)return false;n=n.parentElement;}return window.scrollY<=0;}
+function jyPtrInd(p){return p>0?(0,gC.jsx)('div',{style:{textAlign:'center',fontSize:12,color:'#52635D',padding:p>=60?'6px 0 12px':'12px 0 16px'},children:p>=60?'松开刷新':'下拉刷新'}):null;}
 """
+
+# ── P6: 首页移动端下拉刷新（pull-to-refresh）──
+#    顶部下拉出现"下拉刷新/松开刷新"指示，松手（≥60px）重新拉取棚区数据
+S1_OLD = 'const[o,i]=(0,m.useState)(null),[a,l]=(0,m.useState)(!1),[s,c]=(0,m.useState)(""),[u,d]=(0,m.useState)(1);'
+S1_NEW = S1_OLD + 'const[jyPull,jySetPull]=(0,m.useState)(0),[jyReloadKey,jySetReloadKey]=(0,m.useState)(0),jyTouch=(0,m.useRef)(-1);const jyPtrH={onTouchStart:e=>{jyTouch.current=jyTop(e.currentTarget)?e.touches[0].clientY:-1;},onTouchMove:e=>{if(jyTouch.current<0)return;const d=e.touches[0].clientY-jyTouch.current;jySetPull(d>0&&jyTop(e.currentTarget)?Math.min(Math.round(d),90):0);},onTouchEnd:()=>{const p=jyPull;jyTouch.current=-1;jySetPull(0);p>=60&&jySetReloadKey(v=>v+1);}};'
+S2_OLD = 'n.abort()}},[]);'
+S2_NEW = 'n.abort()}},[jyReloadKey]);'
+S3_OLD = '"section",{className:"customer-overview",children:[jyHomeBan(o),'  # 在 P5 注入之后定位
+S3_NEW = '"section",{...jyPtrH,className:"customer-overview",children:[jyPtrInd(jyPull),jyHomeBan(o),'
 
 data = raw
 for tag, old, new in [('P1', P1_OLD, P1_NEW), ('P2', P2_OLD, P2_NEW), ('P3', P3_OLD, P3_NEW),
                       ('FUNC', FUNC_OLD, BANNER), ('ANCHOR', ANCHOR_OLD, None),
                       ('FUNC_HOME', FUNC_HOME_OLD, STALE_FN + BANNER_HOME),
-                      ('SECTION', SECTION_OLD, None), ('DATATIME', DATATIME_OLD, DATATIME_NEW)]:
+                      ('SECTION', SECTION_OLD, None), ('DATATIME', DATATIME_OLD, DATATIME_NEW),
+                      ('S1', S1_OLD, S1_NEW), ('S2', S2_OLD, S2_NEW), ('S3', S3_OLD, S3_NEW)]:
     ob, nb = b(old), (b(new) if new is not None else None)
     assert data.count(ob) == 1, tag + ' anchor not unique: ' + str(data.count(ob))
     if new is None:  # 在 children:[ 后插入
@@ -90,6 +102,7 @@ sha = hashlib.sha256(data).hexdigest()
     'base': 'main.87344e40.gallery-trends.js (sha256 87344e40…, md5 5806f631…, 与线上部署逐字节一致)',
     'changes': ['P1 card dot/text offline -> red', 'P2 drawer status offline -> red bold',
                 'P3 device table online column offline -> red', 'P4 legacy overview offline/warn banner injected',
-                'P5 /dashboard customer-overview: stale banner + red data-time (30min threshold)'],
+                'P5 /dashboard customer-overview: stale banner + red data-time (30min threshold)',
+                'P6 mobile pull-to-refresh on /dashboard (>=60px triggers reload)'],
 }, indent=2, ensure_ascii=False).encode('utf-8'))
 print('PASS offline-banner built ' + sha)
