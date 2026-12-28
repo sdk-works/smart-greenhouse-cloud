@@ -8,7 +8,7 @@
 ## 当前发布
 
 - `main.gallery-trends.js` — 2026-12-24 起线上运行的基线（md5 `5806f631…`，历史采样时间/照片删除等改动）
-- `main.0bd4f147.offline-banner.js` — **本次发布（2026-12-28）**，基于上述基线做"设备离线可见性"改进
+- `main.ddf019fc.offline-banner.js` — **本次发布（2026-12-28）**，基于上述基线做"设备离线可见性"改进
 - `manifest-offline-banner.json` — sha256 / 文件名 / 改动清单
 - `build_offline_banner.py` — 补丁构建脚本（全部锚点 assert count==1，可重复执行校验）
 - `deploy_offline_banner.py` — 服务器端部署脚本（备份 + 原子替换 + 回滚说明）

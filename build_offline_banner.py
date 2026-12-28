@@ -44,14 +44,50 @@ function qB(e){"""
 FUNC_OLD = 'function qB(e){'
 ANCHOR_OLD = 'className:"jy-overview",style:{padding:24,background:_B,minHeight:"100vh",color:EB,maxWidth:1500,margin:"0 auto"},children:[(0,gC.jsxs)("div",{style:{display:"flex",alignItems:"flex-end",gap:12,marginBottom:18,flexWrap:"wrap"'
 
+# ── P5: 首页"棚区当前数据"（/dashboard，customer-overview）离线告警横幅 ──
+#    实际导航"园区总览"渲染的是这个组件；qB 是旧版备援页，两者都加横幅
+BANNER_HOME = """function jyHomeBan(o){
+ if(!o||!o.length)return null;
+ const now=Date.now();
+ const age=t=>{const m=Math.floor((now-new Date(t).getTime())/60000);if(!Number.isFinite(m)||m<0)return null;if(m<1)return '不足 1 分钟';if(m<60)return m+' 分钟';const h=Math.floor(m/60);return h<24?(m%60?h+' 小时 '+(m%60)+' 分':h+' 小时'):Math.floor(h/24)+' 天 '+(h%24)+' 小时';};
+ const off=o.filter(h=>h.data_at&&now-new Date(h.data_at).getTime()>1800000);
+ const nodata=o.filter(h=>!h.data_at);
+ if(!off.length&&!nodata.length)return null;
+ const row=(h,c)=>(0,gC.jsxs)('div',{style:{display:'flex',alignItems:'flex-start',gap:8,fontSize:12},children:[(0,gC.jsx)('span',{style:{width:7,height:7,borderRadius:'50%',background:c,marginTop:5,flexShrink:0,display:'inline-block'}}),(0,gC.jsx)('span',{style:{fontWeight:700},children:h.name}),h.data_at?(0,gC.jsxs)('span',{children:['数据时间 ',_S(h.data_at,'short'),'（已 ',age(h.data_at),' 未更新）']}):(0,gC.jsx)('span',{children:'从未收到数据'})]},h.id||h.name);
+ return (0,gC.jsxs)('div',{style:{marginBottom:16},children:[
+  off.length>0?(0,gC.jsxs)('div',{style:{border:'1px solid rgba(199,53,53,0.35)',background:'#FBECEC',borderRadius:10,padding:'10px 14px',display:'flex',flexDirection:'column',gap:6},children:[
+   (0,gC.jsx)('div',{style:{fontSize:13,fontWeight:700,color:'#C73535'},children:'⚠ '+off.length+' 个棚数据已停止更新，可能已断电/断网'}),
+   off.map(h=>row(h,'#C73535'))
+  ]}):null,
+  nodata.length>0?(0,gC.jsxs)('div',{style:{border:'1px solid rgba(184,100,8,0.35)',background:'#FFF7E8',borderRadius:10,padding:'10px 14px',marginTop:off.length?8:0,display:'flex',flexDirection:'column',gap:6},children:[
+   (0,gC.jsx)('div',{style:{fontSize:13,fontWeight:600,color:'#B86408'},children:'○ '+nodata.length+' 个棚暂无数据'}),
+   nodata.map(h=>row(h,'#D9A000'))
+  ]}):null
+ ]});
+}
+function bC(e){"""
+FUNC_HOME_OLD = 'function bC(e){'
+
+# 首页 section 首位插入横幅
+SECTION_OLD = 'className:"customer-overview",children:[(0,gC.jsxs)("header",{className:"customer-overview-heading"'
+
+# 首页卡片"数据时间"：超过 30 分钟未更新 → 红色加粗 + "已停止更新"
+DATATIME_OLD = 'className:"customer-data-time",children:["\\u6570\\u636e\\u65f6\\u95f4 ",(0,gC.jsx)("time",{dateTime:e.data_at,children:vC.format(new Date(e.data_at))})]})'
+DATATIME_NEW = 'className:"customer-data-time",children:["\\u6570\\u636e\\u65f6\\u95f4 ",(0,gC.jsx)("time",{dateTime:e.data_at,style:jyHomeStale(e.data_at)?{color:"#C73535",fontWeight:700}:void 0,children:vC.format(new Date(e.data_at))}),jyHomeStale(e.data_at)?" \\u00b7 \\u5df2\\u505c\\u6b62\\u66f4\\u65b0":null]})'
+STALE_FN = """function jyHomeStale(t){if(!t)return false;const d=Date.now()-new Date(t).getTime();return Number.isFinite(d)&&d>1800000;}
+"""
+
 data = raw
 for tag, old, new in [('P1', P1_OLD, P1_NEW), ('P2', P2_OLD, P2_NEW), ('P3', P3_OLD, P3_NEW),
-                      ('FUNC', FUNC_OLD, BANNER), ('ANCHOR', ANCHOR_OLD, None)]:
+                      ('FUNC', FUNC_OLD, BANNER), ('ANCHOR', ANCHOR_OLD, None),
+                      ('FUNC_HOME', FUNC_HOME_OLD, STALE_FN + BANNER_HOME),
+                      ('SECTION', SECTION_OLD, None), ('DATATIME', DATATIME_OLD, DATATIME_NEW)]:
     ob, nb = b(old), (b(new) if new is not None else None)
     assert data.count(ob) == 1, tag + ' anchor not unique: ' + str(data.count(ob))
-    if new is None:  # ANCHOR：在 children:[ 后插入横幅调用
+    if new is None:  # 在 children:[ 后插入
         i = data.index(b('children:['), data.index(ob))
-        data = data[:i + len('children:[')] + b('jyOffBan(s),') + data[i + len('children:['):]
+        ins = b('jyOffBan(s),') if tag == 'ANCHOR' else b('jyHomeBan(o),')
+        data = data[:i + len('children:[')] + ins + data[i + len('children:['):]
     else:
         data = data.replace(ob, nb)
 
@@ -63,6 +99,7 @@ sha = hashlib.sha256(data).hexdigest()
     'filename': 'main.' + sha[:8] + '.offline-banner.js',
     'base': 'main.87344e40.gallery-trends.js (sha256 87344e40…, md5 5806f631…, 与线上部署逐字节一致)',
     'changes': ['P1 card dot/text offline -> red', 'P2 drawer status offline -> red bold',
-                'P3 device table online column offline -> red', 'P4 overview offline/warn banner injected'],
+                'P3 device table online column offline -> red', 'P4 legacy overview offline/warn banner injected',
+                'P5 /dashboard customer-overview: stale banner + red data-time (30min threshold)'],
 }, indent=2, ensure_ascii=False).encode('utf-8'))
 print('PASS offline-banner built ' + sha)
