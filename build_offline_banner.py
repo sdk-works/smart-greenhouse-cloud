@@ -25,19 +25,14 @@ BANNER = """function jyOffBan(s){
  if(!s||!s.length)return null;
  const now=Date.now();
  const off=s.filter(h=>('hist'===h.stateClass&&h.stale)||'bad'===h.stateClass);
- const nodata=s.filter(h=>'warn'===h.stateClass);
- if(!off.length&&!nodata.length)return null;
+ if(!off.length)return null;
  const age=t=>{if(!t)return null;const m=Math.floor((now-new Date(t).getTime())/60000);if(!Number.isFinite(m)||m<0)return null;if(m<1)return '不足 1 分钟';if(m<60)return m+' 分钟';const h=Math.floor(m/60);return h<24?(m%60?h+' 小时 '+(m%60)+' 分':h+' 小时'):Math.floor(h/24)+' 天 '+(h%24)+' 小时';};
- const row=(h,c)=>(0,gC.jsxs)('div',{style:{display:'flex',alignItems:'flex-start',gap:8,fontSize:12},children:[(0,gC.jsx)('span',{style:{width:7,height:7,borderRadius:'50%',background:c,marginTop:5,flexShrink:0,display:'inline-block'}}),(0,gC.jsx)('span',{style:{fontWeight:700},children:h.name}),(0,gC.jsx)('span',{children:h.stateLabel||'离线'}),h.fetchedAt?(0,gC.jsxs)('span',{children:['最后上报 ',_S(h.fetchedAt,'short'),'（已 ',age(h.fetchedAt),' 未更新）']}):(0,gC.jsx)('span',{children:'从未收到上报'})]},h.key);
+ const row=(h,c)=>(0,gC.jsxs)('div',{style:{display:'flex',alignItems:'flex-start',gap:8,fontSize:12},children:[(0,gC.jsx)('span',{style:{width:7,height:7,borderRadius:'50%',background:c,marginTop:5,flexShrink:0,display:'inline-block'}}),(0,gC.jsx)('span',{style:{fontWeight:700},children:h.name}),(0,gC.jsx)('span',{children:h.stateLabel||'离线'}),h.fetchedAt?(0,gC.jsxs)('span',{children:['最后上报 ',_S(h.fetchedAt,'short'),'（已 ',age(h.fetchedAt),' 未更新）']}):null]},h.key);
  return (0,gC.jsxs)('div',{style:{marginBottom:16},children:[
-  off.length>0?(0,gC.jsxs)('div',{style:{border:'1px solid rgba(199,53,53,0.35)',background:'#FBECEC',borderRadius:10,padding:'10px 14px',display:'flex',flexDirection:'column',gap:6},children:[
+  (0,gC.jsxs)('div',{style:{border:'1px solid rgba(199,53,53,0.35)',background:'#FBECEC',borderRadius:10,padding:'10px 14px',display:'flex',flexDirection:'column',gap:6},children:[
    (0,gC.jsx)('div',{style:{fontSize:13,fontWeight:700,color:'#C73535'},children:'⚠ '+off.length+' 个棚已掉线 · 数据停止更新，请检查现场供电与网络'}),
    off.map(h=>row(h,'#C73535'))
-  ]}):null,
-  nodata.length>0?(0,gC.jsxs)('div',{style:{border:'1px solid rgba(184,100,8,0.35)',background:'#FFF7E8',borderRadius:10,padding:'10px 14px',marginTop:off.length?8:0,display:'flex',flexDirection:'column',gap:6},children:[
-   (0,gC.jsx)('div',{style:{fontSize:13,fontWeight:600,color:'#B86408'},children:'○ '+nodata.length+' 个棚暂无有效数据'}),
-   nodata.map(h=>row(h,'#D9A000'))
-  ]}):null
+  ]})
  ]});
 }
 function qB(e){"""
@@ -51,18 +46,13 @@ BANNER_HOME = """function jyHomeBan(o){
  const now=Date.now();
  const age=t=>{const m=Math.floor((now-new Date(t).getTime())/60000);if(!Number.isFinite(m)||m<0)return null;if(m<1)return '不足 1 分钟';if(m<60)return m+' 分钟';const h=Math.floor(m/60);return h<24?(m%60?h+' 小时 '+(m%60)+' 分':h+' 小时'):Math.floor(h/24)+' 天 '+(h%24)+' 小时';};
  const off=o.filter(h=>h.data_at&&now-new Date(h.data_at).getTime()>1800000);
- const nodata=o.filter(h=>!h.data_at);
- if(!off.length&&!nodata.length)return null;
- const row=(h,c)=>(0,gC.jsxs)('div',{style:{display:'flex',alignItems:'flex-start',gap:8,fontSize:12},children:[(0,gC.jsx)('span',{style:{width:7,height:7,borderRadius:'50%',background:c,marginTop:5,flexShrink:0,display:'inline-block'}}),(0,gC.jsx)('span',{style:{fontWeight:700},children:h.name}),h.data_at?(0,gC.jsxs)('span',{children:['数据时间 ',_S(h.data_at,'short'),'（已 ',age(h.data_at),' 未更新）']}):(0,gC.jsx)('span',{children:'从未收到数据'})]},h.id||h.name);
+ if(!off.length)return null;
+ const row=(h,c)=>(0,gC.jsxs)('div',{style:{display:'flex',alignItems:'flex-start',gap:8,fontSize:12},children:[(0,gC.jsx)('span',{style:{width:7,height:7,borderRadius:'50%',background:c,marginTop:5,flexShrink:0,display:'inline-block'}}),(0,gC.jsx)('span',{style:{fontWeight:700},children:h.name}),(0,gC.jsxs)('span',{children:['数据时间 ',_S(h.data_at,'short'),'（已 ',age(h.data_at),' 未更新）']})]},h.id||h.name);
  return (0,gC.jsxs)('div',{style:{marginBottom:16},children:[
-  off.length>0?(0,gC.jsxs)('div',{style:{border:'1px solid rgba(199,53,53,0.35)',background:'#FBECEC',borderRadius:10,padding:'10px 14px',display:'flex',flexDirection:'column',gap:6},children:[
+  (0,gC.jsxs)('div',{style:{border:'1px solid rgba(199,53,53,0.35)',background:'#FBECEC',borderRadius:10,padding:'10px 14px',display:'flex',flexDirection:'column',gap:6},children:[
    (0,gC.jsx)('div',{style:{fontSize:13,fontWeight:700,color:'#C73535'},children:'⚠ '+off.length+' 个棚数据已停止更新，可能已断电/断网'}),
    off.map(h=>row(h,'#C73535'))
-  ]}):null,
-  nodata.length>0?(0,gC.jsxs)('div',{style:{border:'1px solid rgba(184,100,8,0.35)',background:'#FFF7E8',borderRadius:10,padding:'10px 14px',marginTop:off.length?8:0,display:'flex',flexDirection:'column',gap:6},children:[
-   (0,gC.jsx)('div',{style:{fontSize:13,fontWeight:600,color:'#B86408'},children:'○ '+nodata.length+' 个棚暂无数据'}),
-   nodata.map(h=>row(h,'#D9A000'))
-  ]}):null
+  ]})
  ]});
 }
 function bC(e){"""
