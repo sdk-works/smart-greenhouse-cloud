@@ -66,17 +66,30 @@ DATATIME_OLD = 'className:"customer-data-time",children:["\\u6570\\u636e\\u65f6\
 DATATIME_NEW = 'className:"customer-data-time",children:["\\u6570\\u636e\\u65f6\\u95f4 ",(0,gC.jsx)("time",{dateTime:e.data_at,style:jyHomeStale(e.data_at)?{color:"#C73535",fontWeight:700}:void 0,children:vC.format(new Date(e.data_at))}),jyHomeStale(e.data_at)?" \\u00b7 \\u5df2\\u505c\\u6b62\\u66f4\\u65b0":null]})'
 STALE_FN = """function jyHomeStale(t){if(!t)return false;const d=Date.now()-new Date(t).getTime();return Number.isFinite(d)&&d>1800000;}
 function jyTop(el){let n=el&&el.parentElement;while(n&&n!==document.body){if(n.scrollHeight>n.clientHeight+4&&n.scrollTop>0)return false;n=n.parentElement;}return window.scrollY<=0;}
-function jyPtrInd(p){return p>0?(0,gC.jsx)('div',{style:{textAlign:'center',fontSize:12,color:'#52635D',padding:p>=60?'6px 0 12px':'12px 0 16px'},children:p>=60?'松开刷新':'下拉刷新'}):null;}
+function jyPtrInd(p,st){
+ if(st===2)return (0,gC.jsxs)('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:10,height:56,marginBottom:10},children:[
+  (0,gC.jsx)('span',{style:{width:24,height:24,borderRadius:'50%',border:'3px solid #CFE3DC',borderTopColor:'#0E8A6D',display:'inline-block',animation:'jySpin .8s linear infinite'}}),
+  (0,gC.jsx)('span',{style:{fontSize:15,fontWeight:700,color:'#0E8A6D'},children:'\\u6b63\\u5728\\u5237\\u65b0\\u2026'}),
+  (0,gC.jsx)('style',{children:'@keyframes jySpin{to{transform:rotate(360deg)}}'})
+ ]});
+ if(st===3)return (0,gC.jsx)('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:8,height:56,marginBottom:10,background:'#EFF7F3',borderRadius:10,margin:'0 0 10px'},children:(0,gC.jsx)('span',{style:{fontSize:15,fontWeight:700,color:'#0E8A6D'},children:'\\u2713 \\u5df2\\u5237\\u65b0'})});
+ if(p<=0)return null;
+ const r=Math.min(p/60,1);
+ return (0,gC.jsxs)('div',{style:{display:'flex',alignItems:'center',justifyContent:'center',gap:10,height:Math.round(36+p*0.5),transition:'height .08s'},children:[
+  (0,gC.jsx)('span',{style:{width:26,height:26,borderRadius:'50%',border:'3px solid #CFE3DC',borderTopColor:'#0E8A6D',display:'inline-block',transform:'rotate('+Math.round(r*270)+'deg) scale('+(0.55+0.45*r).toFixed(2)+')',transition:'transform .08s'}}),
+  (0,gC.jsx)('span',{style:{fontSize:15,fontWeight:600,color:p>=60?'#0E8A6D':'#52635D'},children:p>=60?'\\u677e\\u5f00\\u5237\\u65b0':'\\u4e0b\\u62c9\\u5237\\u65b0'})
+ ]});
+}
 """
 
 # ── P6: 首页移动端下拉刷新（pull-to-refresh）──
 #    顶部下拉出现"下拉刷新/松开刷新"指示，松手（≥60px）重新拉取棚区数据
 S1_OLD = 'const[o,i]=(0,m.useState)(null),[a,l]=(0,m.useState)(!1),[s,c]=(0,m.useState)(""),[u,d]=(0,m.useState)(1);'
-S1_NEW = S1_OLD + 'const[jyPull,jySetPull]=(0,m.useState)(0),[jyReloadKey,jySetReloadKey]=(0,m.useState)(0),jyTouch=(0,m.useRef)(-1);const jyPtrH={onTouchStart:e=>{jyTouch.current=jyTop(e.currentTarget)?e.touches[0].clientY:-1;},onTouchMove:e=>{if(jyTouch.current<0)return;const d=e.touches[0].clientY-jyTouch.current;jySetPull(d>0&&jyTop(e.currentTarget)?Math.min(Math.round(d),90):0);},onTouchEnd:()=>{const p=jyPull;jyTouch.current=-1;jySetPull(0);p>=60&&jySetReloadKey(v=>v+1);}};'
+S1_NEW = S1_OLD + 'const[jyPull,jySetPull]=(0,m.useState)(0),[jySt,jySetSt]=(0,m.useState)(0),[jyReloadKey,jySetReloadKey]=(0,m.useState)(0),jyTouch=(0,m.useRef)(-1);const jyPtrH={onTouchStart:e=>{jyTouch.current=jyTop(e.currentTarget)?e.touches[0].clientY:-1;},onTouchMove:e=>{if(jyTouch.current<0)return;const d=e.touches[0].clientY-jyTouch.current;jySetPull(d>0&&jyTop(e.currentTarget)?Math.min(Math.round(d),120):0);},onTouchEnd:()=>{const p=jyPull;jyTouch.current=-1;jySetPull(0);if(p>=60){jySetSt(2);jySetReloadKey(v=>v+1);try{navigator.vibrate&&navigator.vibrate(30)}catch(e){}}}};(0,m.useEffect)(()=>{if(jySt===2){const t=setTimeout(()=>jySetSt(0),8000);return()=>clearTimeout(t);}if(jySt===3){const t=setTimeout(()=>jySetSt(0),1500);return()=>clearTimeout(t);}},[jySt]);(0,m.useEffect)(()=>{o&&jySt===2&&jySetSt(3);},[o]);'
 S2_OLD = 'n.abort()}},[]);'
 S2_NEW = 'n.abort()}},[jyReloadKey]);'
 S3_OLD = '"section",{className:"customer-overview",children:[jyHomeBan(o),'  # 在 P5 注入之后定位
-S3_NEW = '"section",{...jyPtrH,className:"customer-overview",children:[jyPtrInd(jyPull),jyHomeBan(o),'
+S3_NEW = '"section",{...jyPtrH,className:"customer-overview",children:[jyPtrInd(jyPull,jySt),jyHomeBan(o),'
 
 data = raw
 for tag, old, new in [('P1', P1_OLD, P1_NEW), ('P2', P2_OLD, P2_NEW), ('P3', P3_OLD, P3_NEW),
@@ -103,6 +116,6 @@ sha = hashlib.sha256(data).hexdigest()
     'changes': ['P1 card dot/text offline -> red', 'P2 drawer status offline -> red bold',
                 'P3 device table online column offline -> red', 'P4 legacy overview offline/warn banner injected',
                 'P5 /dashboard customer-overview: stale banner + red data-time (30min threshold)',
-                'P6 mobile pull-to-refresh on /dashboard (>=60px triggers reload)'],
+                'P6 mobile pull-to-refresh on /dashboard (>=60px triggers reload): large spinner indicator + refreshing/done states + haptic vibrate'],
 }, indent=2, ensure_ascii=False).encode('utf-8'))
 print('PASS offline-banner built ' + sha)

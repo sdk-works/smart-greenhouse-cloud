@@ -1,6 +1,6 @@
 {
-  "sha256": "07947b99e89a7fa0cc70895ed25667a913606cd270acbb580ee979e06f12f389",
-  "filename": "main.07947b99.offline-banner.js",
+  "sha256": "ff14d0e00bbf575cee593d8f8174f5dd0f68fba099bf206ea17ce82021e9659a",
+  "filename": "main.ff14d0e0.offline-banner.js",
   "base": "main.87344e40.gallery-trends.js (sha256 87344e40…, md5 5806f631…, 与线上部署逐字节一致)",
   "changes": [
     "P1 card dot/text offline -> red",
@@ -8,6 +8,6 @@
     "P3 device table online column offline -> red",
     "P4 legacy overview offline/warn banner injected",
     "P5 /dashboard customer-overview: stale banner + red data-time (30min threshold)",
-    "P6 mobile pull-to-refresh on /dashboard (>=60px triggers reload)"
+    "P6 mobile pull-to-refresh on /dashboard (>=60px triggers reload): large spinner indicator + refreshing/done states + haptic vibrate"
   ]
 }
